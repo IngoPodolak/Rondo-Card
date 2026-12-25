@@ -1,0 +1,10 @@
+Rondo
+Copyright (c) 2026 Ingo Podolak
+
+The look of Rondo is inspired by Bubble Card (https://github.com/Clooos/Bubble-Card, MIT License).
+No Bubble Card code is included.
+
+The built file dist/rondo-card.js contains:
+- Lit (https://lit.dev), Copyright Google LLC, BSD-3-Clause License
+- js-yaml (https://github.com/nodeca/js-yaml), Copyright (C) 2011-2015 by Vitaly Puzrin, MIT License
+Their full license texts are in licenses/.

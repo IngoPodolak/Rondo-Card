@@ -1,0 +1,70 @@
+import type { Obj } from "./config.ts";
+import type { Hass, Opt } from "./ha.ts";
+/** Zentrale Einstellungen. „Für alle“ liegt im Systemspeicher von Home Assistant, „nur mich“ beim Benutzer. */
+export const BASE: Obj = {
+  symg_tap: "toggle", symg_hold: "popup", symr_tap: "popup", symr_hold: "toggle", btn_tap: "toggle", btn_hold: "mode", tile_tap: "grow", tile_hold: "popup",
+  press: 500, reset: 10, light_tile: "two", light_room: "one", light_color: true, cover: "closed", angle: "deg", angle0: 90, angle100: 0,
+  style: "auto", glass: "auto", transparency: 55, blur: 18, corners: "round",
+};
+export type Scope = "user" | "system";
+class Settings extends EventTarget {
+  data: Record<Scope, Obj> = { user: {}, system: {} };
+  hc?: Obj; ready = false; private conn: any; anim = "full";
+  constructor() { super(); try { this.anim = localStorage.getItem("rondo-anim") || "full"; } catch { /* gesperrt */ } }
+  /** Einmal je Verbindung abonnieren, jede Änderung erscheint sofort auf allen Geräten. */
+  connect(h: Hass) {
+    if (!h?.connection || this.conn === h.connection) return;
+    this.conn = h.connection;
+    const sub = (type: string, key: string, f: (v: any) => void) => h.connection.subscribeMessage((m: any) => { f(m.value); this.ping(); }, { type, key }).catch(() => {});
+    sub("frontend/subscribe_user_data", "rondo", (v) => (this.data.user = v || {}));
+    sub("frontend/subscribe_system_data", "rondo", (v) => { this.data.system = v || {}; this.ready = true; });
+    sub("frontend/subscribe_user_data", "hc_glass", (v) => (this.hc = v || undefined));
+  }
+  ping() { this.dispatchEvent(new Event("change")); }
+  get all(): Obj { return { ...BASE, ...this.data.system, ...this.data.user }; }
+  get opt(): Opt { return this.all as unknown as Opt; }
+  /** Wert, der ohne eigene Angabe gelten würde. */
+  under(scope: Scope, k: string) { return scope === "user" ? this.data.system[k] ?? BASE[k] : BASE[k]; }
+  set(h: Hass, scope: Scope, k: string, v: any) {
+    const d = { ...this.data[scope] };
+    if (v === this.under(scope, k)) delete d[k]; else d[k] = v;
+    // Wer „für alle“ ändert, soll das Ergebnis auch selbst sehen
+    if (scope === "system" && k in this.data.user) { const u = { ...this.data.user }; delete u[k]; this.save(h, "user", u); }
+    return this.save(h, scope, d);
+  }
+  save(h: Hass, scope: Scope, d: Obj) { this.data[scope] = d; this.ping(); return h.callWS({ type: `frontend/set_${scope}_data`, key: "rondo", value: d }); }
+  setAnim(v: string) { this.anim = v; try { localStorage.setItem("rondo-anim", v); } catch { /* gesperrt */ } this.ping(); }
+  /** Stil samt Glaswerten. „Automatisch“ folgt dem Stil-Umschalter der Home Connect Card, falls vorhanden. */
+  get look(): { style: string; alpha: number; blur: number } {
+    const a = this.all, g = this.hc?.[location.pathname.split("/")[1] || "lovelace"];
+    if (a.style === "auto" && g) return { style: g.style && g.style !== "none" ? "glass" : "standard", alpha: (100 - (g.transparency ?? 60)) / 100, blur: g.blur ?? 20 };
+    return { style: a.style === "auto" ? "standard" : a.style, alpha: (100 - a.transparency) / 100, blur: a.blur };
+  }
+}
+export const settings: Settings = ((window as any).__rondoSettings ??= new Settings());
+
+// ---------- Hell oder dunkel aus dem Hintergrundbild erkennen ----------
+const lum = (r: number, g: number, b: number) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+const seen = new Map<string, boolean | undefined>();
+export function brightBg(el: Element): boolean | undefined {
+  const cs = getComputedStyle(el), v = (cs.getPropertyValue("--view-background") || cs.getPropertyValue("--lovelace-background")).trim();
+  if (!v || v === "none") return undefined;
+  if (seen.has(v)) return seen.get(v);
+  seen.set(v, undefined);
+  const url = /url\(["']?([^"')]+)/.exec(v)?.[1];
+  if (!url) {
+    const cols = [...v.matchAll(/#([0-9a-f]{6})\b|rgba?\((\d+)[, ]+(\d+)[, ]+(\d+)/gi)].map((m) => (m[1] ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) : [+m[2], +m[3], +m[4]]));
+    if (cols.length) seen.set(v, cols.reduce((s, c) => s + lum(c[0], c[1], c[2]), 0) / cols.length > 0.55);
+    return seen.get(v);
+  }
+  const im = new Image(); im.crossOrigin = "anonymous";
+  im.onload = () => {
+    try {
+      const c = document.createElement("canvas"), x = c.getContext("2d")!; c.width = c.height = 16; x.drawImage(im, 0, 0, 16, 16);
+      const d = x.getImageData(0, 0, 16, 16).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += lum(d[i], d[i + 1], d[i + 2]);
+      seen.set(v, s / 256 > 0.55); settings.ping();
+    } catch { /* fremder Server erlaubt kein Auslesen */ }
+  };
+  im.src = url;
+  return undefined;
+}

@@ -1,0 +1,205 @@
+import { expand, list, type Obj } from "./config.ts";
+export type Hass = any;
+export const dom = (id = "") => id.split(".")[0];
+export const attr = (h: Hass, id?: string): Obj => h.states[id!]?.attributes || {};
+export const areaOf = (h: Hass, id: string) => h.entities?.[id]?.area_id ?? h.devices?.[h.entities?.[id]?.device_id]?.area_id;
+export const label = (h: Hass, id: string) => attr(h, id).friendly_name ?? id;
+const dc = (h: Hass, id: string) => attr(h, id).device_class;
+const feat = (h: Hass, id: string, bit: number) => ((attr(h, id).supported_features ?? 0) & bit) !== 0;
+export const dead = (h: Hass, id?: string) => !h.states[id!] || h.states[id!].state === "unavailable";
+
+export const isMotion = (h: Hass, id: string) => dom(id) === "binary_sensor" && ["motion", "occupancy", "presence"].includes(dc(h, id));
+export const isWindow = (h: Hass, id: string) => dom(id) === "binary_sensor" && ["window", "door", "opening", "garage_door"].includes(dc(h, id));
+const isTemp = (h: Hass, id: string) => dom(id) === "sensor" && dc(h, id) === "temperature";
+/** Zugänge zum Haus: jede Auslösung fragt nach, Wischen löst sie nie aus. */
+export const critical = (h: Hass, id: string) => ["lock", "alarm_control_panel"].includes(dom(id)) || (dom(id) === "cover" && ["garage", "gate", "door"].includes(dc(h, id)));
+
+/** Lampen an Haushaltsgeräten, Uhren oder Kameras sind keine Raumbeleuchtung. */
+function gadget(h: Hass, id: string) {
+  const dev = h.entities?.[id]?.device_id;
+  if (!dev) return false;
+  let n = 0;
+  for (const e of Object.values<any>(h.entities)) {
+    if (e.device_id !== dev || e.entity_id === id || e.entity_category || e.hidden) continue;
+    const d = dom(e.entity_id);
+    if (["camera", "climate", "vacuum", "media_player", "humidifier", "lawn_mower"].includes(d)) return true;
+    if (["sensor", "binary_sensor", "switch", "number", "select", "text"].includes(d) && !["power", "energy", "voltage", "current", "battery"].includes(dc(h, e.entity_id))) n++;
+  }
+  return n > 2;
+}
+const hasCamera = (h: Hass, id: string) => {
+  const dev = h.entities?.[id]?.device_id;
+  return !!dev && Object.values<any>(h.entities).some((e) => e.device_id === dev && dom(e.entity_id) === "camera");
+};
+export interface Room { all: string[]; lights: string[]; covers: string[]; climate?: string; temp?: string; temps: string[]; motion: string[]; windows: string[] }
+const cache = new WeakMap<object, Map<string, Room>>();
+/** Was es in diesem Raum oder an diesem Gerät gibt. Nichts davon wird vorausgesetzt. */
+export function discover(h: Hass, c: Obj): Room {
+  const key = JSON.stringify([c.area, c.entity, c.lights, c.climate, Object.keys(h.states).length]), at = h.entities ?? h.states;
+  let m = cache.get(at); if (!m) cache.set(at, (m = new Map()));
+  const hit = m.get(key); if (hit) return hit;
+  let all: string[];
+  if (c.entity) all = [c.entity];
+  else all = c.area ? Object.keys(h.states).filter((id) => areaOf(h, id) === c.area && !h.entities?.[id]?.hidden && !h.entities?.[id]?.entity_category) : [];
+  const by = (d: string) => all.filter((id) => dom(id) === d);
+  let lights: string[] = c.lights?.length ? c.lights : c.entity ? by("light") : by("light").filter((id) => !gadget(h, id));
+  if (!c.lights?.length && !c.entity) {
+    // Eine Gruppe zählt nicht zusätzlich zu ihren Mitgliedern. Liegen diese woanders, bleibt die Gruppe.
+    lights = lights.filter((id) => { const m = attr(h, id).entity_id; return !Array.isArray(m) || !m.every((x: string) => lights.includes(x)); });
+  }
+  const covers = c.entity ? by("cover") : by("cover").filter((id) => !critical(h, id) && dc(h, id) !== "window");
+  const climate = c.climate ?? by("climate")[0] ?? (c.entity ? by("water_heater")[0] : undefined);
+  const set = h.areas?.[c.area]?.temperature_entity_id, temps = by("sensor").filter((id) => isTemp(h, id));
+  // Mehrere Fühler: nur einen nehmen, wenn genau einer nach dem Raum benannt ist. Sonst fragt der Editor.
+  const norm = (x: string) => x.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, ""), an = norm(h.areas?.[c.area]?.name ?? ""), mine = an ? temps.filter((id) => norm(label(h, id)).includes(an)) : [];
+  const temp = c.area && set && !dead(h, set) ? set : temps.length === 1 ? temps[0] : mine.length === 1 ? mine[0] : climate && attr(h, climate).current_temperature !== undefined ? climate : undefined;
+  const r = { all, lights, covers, climate, temp, temps, motion: by("binary_sensor").filter((id) => isMotion(h, id) && !hasCamera(h, id)), windows: by("binary_sensor").filter((id) => isWindow(h, id)) };
+  // Zustände wie „nicht erreichbar“ können sich ändern, deshalb nur kurz merken
+  m.set(key, r); setTimeout(() => m!.delete(key), 5000);
+  return r;
+}
+
+// ---------- Funktionen, die ein Regler steuern kann ----------
+export type FnId = "bri" | "white" | "hue" | "pos" | "tilt" | "temp" | "hum" | "fan" | "vol";
+export interface Fn { id: FnId; ids: string[] }
+export interface Opt { cover: "closed" | "open"; angle: "deg" | "pct"; angle0: number; angle100: number; shade?: string; lightColor: boolean }
+const RGB = ["hs", "rgb", "rgbw", "rgbww", "xy"];
+const modes = (h: Hass, id: string): string[] => attr(h, id).supported_color_modes || [];
+export const isBlind = (h: Hass, id: string, o?: Opt) => (o?.shade ? o.shade === "blind" : dc(h, id) === "blind");
+export function fnsOf(h: Hass, ids: string[], o?: Opt): Fn[] {
+  ids = ids.filter((id) => h.states[id]);
+  if (!ids.length || ids.some((id) => critical(h, id))) return [];
+  const pick = (id: FnId, f: (e: string) => boolean): Fn[] => { const x = ids.filter(f); return x.length ? [{ id, ids: x }] : []; };
+  switch (dom(ids[0])) {
+    case "light": return [...pick("bri", (e) => modes(h, e).some((m) => m !== "onoff")), ...pick("white", (e) => modes(h, e).includes("color_temp")), ...pick("hue", (e) => modes(h, e).some((m) => RGB.includes(m)))];
+    case "cover": return [...pick("pos", (e) => feat(h, e, 4)), ...pick("tilt", (e) => isBlind(h, e, o) && feat(h, e, 128))];
+    case "climate": return pick("temp", (e) => feat(h, e, 1));
+    case "water_heater": return pick("temp", (e) => feat(h, e, 1));
+    case "humidifier": return pick("hum", () => true);
+    case "fan": return pick("fan", (e) => feat(h, e, 1));
+    case "media_player": return pick("vol", (e) => feat(h, e, 4));
+  }
+  return [];
+}
+const mean = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : NaN);
+const clamp = (v: number, a = 0, b = 100) => Math.min(b, Math.max(a, v));
+/** Weißton in eine Anzeigefarbe umrechnen: Kerze, Neutral, Kalt. */
+export function kelvin(k: number) {
+  const S = [[255, 146, 52], [255, 223, 174], [188, 217, 255]], p = clamp((k - 2200) / 2150, 0, 2), i = p < 1 ? 0 : 1, f = p - i;
+  return S[i].map((v, j) => Math.round(v + (S[i + 1][j] - v) * f));
+}
+export function lightColor(h: Hass, ids: string[]): string {
+  const cs: number[][] = [];
+  for (const id of ids) {
+    const s = h.states[id], a = attr(h, id);
+    if (s?.state !== "on") continue;
+    if (RGB.includes(a.color_mode) && a.rgb_color) cs.push(a.rgb_color); else if (a.color_temp_kelvin) cs.push(kelvin(a.color_temp_kelvin));
+  }
+  return cs.length ? `rgb(${[0, 1, 2].map((i) => Math.round(mean(cs.map((c) => c[i])))).join(" ")})` : "var(--ye)";
+}
+export const isOn = (h: Hass, id: string) => {
+  const s = h.states[id]?.state;
+  return dom(id) === "cover" ? s !== "closed" && !dead(h, id) : dom(id) === "lock" ? s === "unlocked" || s === "open" : !["off", "unavailable", "unknown", "idle", "standby", undefined].includes(s);
+};
+export const anyOn = (h: Hass, ids: string[]) => ids.some((id) => isOn(h, id));
+export const moving = (h: Hass, ids: string[]) => ids.map((id) => h.states[id]?.state).find((s) => s === "opening" || s === "closing");
+export const coverPos = (h: Hass, id: string) => attr(h, id).current_position ?? (h.states[id]?.state === "closed" ? 0 : 100);
+export const range = (h: Hass, f: Fn): [number, number, number] => {
+  const a = attr(h, f.ids[0]);
+  if (f.id === "white") return [Math.min(...f.ids.map((i) => attr(h, i).min_color_temp_kelvin ?? 2200)), Math.max(...f.ids.map((i) => attr(h, i).max_color_temp_kelvin ?? 6500)), 50];
+  if (f.id === "temp") return [a.min_temp ?? 7, a.max_temp ?? 35, a.target_temp_step ?? (h.config?.unit_system?.temperature === "°F" ? 1 : 0.5)];
+  if (f.id === "hum") return [a.min_humidity ?? 0, a.max_humidity ?? 100, a.target_humidity_step ?? 1];
+  if (f.id === "fan") return [0, 100, a.percentage_step ?? 1];
+  return [0, f.id === "hue" ? 360 : 100, 1];
+};
+/** Echter Wert der Funktion, NaN wenn das Gerät gerade keinen meldet. */
+export function raw(h: Hass, f: Fn): number {
+  const on = f.ids.filter((id) => h.states[id]?.state === "on"), A = (k: string, ids = f.ids) => mean(ids.map((id) => attr(h, id)[k]).filter((v) => typeof v === "number"));
+  switch (f.id) {
+    case "bri": return on.length ? Math.max(1, Math.round((A("brightness", on) || 255) / 2.55)) : 0;
+    case "white": return A("color_temp_kelvin", on);
+    case "hue": return attr(h, on[0]).hs_color?.[0] ?? NaN;
+    case "pos": return Math.round(mean(f.ids.filter((i) => !dead(h, i)).map((id) => coverPos(h, id))));
+    case "tilt": return Math.round(A("current_tilt_position"));
+    case "temp": return A("temperature");
+    case "hum": return A("humidity");
+    case "fan": return on.length ? A("percentage", on) : 0;
+    case "vol": return Math.round(A("volume_level") * 100);
+  }
+}
+export const toPct = (h: Hass, f: Fn, v: number, o: Opt) => {
+  if (isNaN(v)) return 0;
+  const [lo, hi] = range(h, f), p = clamp(((v - lo) / (hi - lo)) * 100);
+  return f.id === "pos" && o.cover === "closed" ? 100 - p : f.id === "tilt" ? 100 - p : p;
+};
+export const fromPct = (h: Hass, f: Fn, p: number, o: Opt) => {
+  const [lo, hi, st] = range(h, f), q = (f.id === "pos" && o.cover === "closed") || f.id === "tilt" ? 100 - p : p, v = Math.round((lo + (q / 100) * (hi - lo)) / st) * st;
+  return +clamp(v, lo, hi).toFixed(2);
+};
+/** 0 % Lamellenposition heißt in Home Assistant geschlossen. */
+export const angle = (v: number, o: Opt) => Math.round(o.angle0 + (v / 100) * (o.angle100 - o.angle0));
+export function write(h: Hass, f: Fn, v: number) {
+  const e = { entity_id: f.ids }, a = attr(h, f.ids[0]);
+  switch (f.id) {
+    case "bri": {
+      // Ist schon etwas an, ändert der Sammelregler nur die eingeschalteten Lampen
+      const on = f.ids.filter((id) => h.states[id]?.state === "on");
+      return v < 1 ? h.callService("light", "turn_off", e) : h.callService("light", "turn_on", { entity_id: on.length ? on : f.ids, brightness_pct: v });
+    }
+    case "white": case "hue": {
+      const on = f.ids.filter((id) => h.states[id]?.state === "on"), t = { entity_id: on.length ? on : f.ids };
+      return h.callService("light", "turn_on", f.id === "white" ? { ...t, color_temp_kelvin: Math.round(v) } : { ...t, hs_color: [v, a.hs_color?.[1] > 20 ? a.hs_color[1] : 90] });
+    }
+    case "pos": return h.callService("cover", "set_cover_position", { ...e, position: v });
+    case "tilt": return h.callService("cover", "set_cover_tilt_position", { ...e, tilt_position: v });
+    case "temp": return h.callService(dom(f.ids[0]), "set_temperature", { ...e, temperature: v });
+    case "hum": return h.callService("humidifier", "set_humidity", { ...e, humidity: v });
+    case "fan": return h.callService("fan", "set_percentage", { ...e, percentage: Math.round(v) });
+    case "vol": return h.callService("media_player", "volume_set", { ...e, volume_level: v / 100 });
+  }
+}
+/** Schalten für jede Geräteart. Gibt false zurück, wenn es nichts zu schalten gibt. */
+export function toggle(h: Hass, ids: string[]): boolean {
+  ids = ids.filter((id) => h.states[id]); if (!ids.length) return false;
+  const d = dom(ids[0]), e = { entity_id: ids }, go = (a: string, b: string) => { h.callService(a, b, e); return true; };
+  if (d === "light") return go("light", anyOn(h, ids) ? "turn_off" : "turn_on");
+  if (d === "cover") return moving(h, ids) && feat(h, ids[0], 8) ? go("cover", "stop_cover") : go("cover", mean(ids.map((id) => coverPos(h, id))) >= 50 ? "close_cover" : "open_cover");
+  if (d === "climate") return feat(h, ids[0], 128) || feat(h, ids[0], 256) ? go("climate", isOn(h, ids[0]) ? "turn_off" : "turn_on") : false;
+  if (d === "lock") return go("lock", h.states[ids[0]].state === "locked" ? "unlock" : "lock");
+  if (d === "scene") return go("scene", "turn_on");
+  if (d === "button" || d === "input_button") return go(d, "press");
+  if (d === "media_player") return go(d, feat(h, ids[0], 1) || feat(h, ids[0], 16384) ? "media_play_pause" : "toggle");
+  if (["switch", "fan", "input_boolean", "humidifier", "script", "automation", "siren", "valve", "water_heater", "remote", "group"].includes(d)) return go("homeassistant", "toggle");
+  return false;
+}
+export const canStop = (h: Hass, ids: string[]) => ids.some((id) => feat(h, id, 8));
+
+export interface Badge { icon: string; c: string; n: string }
+/** Bewegung und offene Fenster erscheinen nur, wenn es solche Melder gibt und sie gerade etwas melden. */
+export function badges(h: Hass, c: Obj, r: Room, names: Record<string, string>): Badge[] {
+  const items = list(c.badge) ?? (c.kind === "section" ? [] : ["window", "motion"]), out: Badge[] = [];
+  for (const raw of items) {
+    const b = expand("badge", raw), word = b.entity === "window" || b.entity === "motion";
+    const ids: string[] = b.entity === "window" ? r.windows : b.entity === "motion" ? r.motion : [b.entity];
+    const hit = ids.filter((id) => (b.state === "auto" ? isOn(h, id) && !dead(h, id) : h.states[id]?.state === b.state));
+    if (!hit.length) continue;
+    const w = b.entity === "window" || (!word && isWindow(h, hit[0]));
+    out.push({ icon: b.icon ?? (w ? "mdi:window-open-variant" : word || isMotion(h, hit[0]) ? "mdi:motion-sensor" : attr(h, hit[0]).icon ?? "mdi:alert-circle"), c: b.color !== "auto" ? b.color : w ? "red" : "green", n: word ? names[b.entity] : label(h, hit[0]) });
+  }
+  return out;
+}
+/** „Zustand testen“: nur die Anzeige bekommt andere Werte, kein Gerät wird geschaltet. */
+export function fake(h: Hass, mode: string, ids: string[]): Hass {
+  if (mode === "now") return h;
+  const states = { ...h.states };
+  for (const id of ids) {
+    const s = states[id]; if (!s) continue;
+    const d = dom(id), A = (state: string, a: Obj = {}) => (states[id] = { ...s, state, attributes: { ...s.attributes, ...a } });
+    if (mode === "gone") A("unavailable");
+    else if (d === "cover") A(mode === "move" ? "closing" : "open", { current_position: mode === "move" ? 55 : mode === "on" ? 40 : 100 });
+    else if (mode === "off" && ["light", "switch", "binary_sensor", "fan", "climate", "humidifier"].includes(d)) A("off");
+    else if (mode === "on" && d === "light") A("on", { brightness: 158, color_mode: modes(h, id).includes("color_temp") ? "color_temp" : s.attributes.color_mode, color_temp_kelvin: modes(h, id).includes("color_temp") ? 3200 : undefined });
+    else if (mode === "on" && ["switch", "binary_sensor", "fan"].includes(d)) A("on");
+  }
+  return { ...h, states, callService: () => Promise.resolve() };
+}

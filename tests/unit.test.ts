@@ -1,0 +1,66 @@
+import test from "node:test"; import assert from "node:assert/strict"; import { readFileSync, readdirSync } from "node:fs";
+import { tidy, writePart, move, insert, validate, readPart, list } from "../src/config.ts";
+import { kelvin, critical, fnsOf, toPct, fromPct, angle, discover, badges, isOn, toggle } from "../src/ha.ts";
+import { EN } from "../src/i18n.ts";
+
+const base = { type: "custom:rondo-card", area: "kitchen", slider: "light.ceiling", buttons: ["temperature", "cover.window", "light"] };
+const opt: any = { cover: "closed", angle: "deg", angle0: 90, angle100: 0, lightColor: true };
+/** Erfundenes Haus. Jeder Raum ist anders ausgestattet. */
+const house = (ents: Record<string, any>) => {
+  const h: any = { states: {}, entities: {}, devices: {}, areas: { a: { name: "Küche" } }, calls: [] as any[], callService: (...x: any[]) => h.calls.push(x) };
+  for (const [id, e] of Object.entries(ents)) { h.states[id] = { state: e.s ?? "on", attributes: e.a ?? {} }; h.entities[id] = { entity_id: id, area_id: e.area === null ? null : "a", device_id: e.d, entity_category: e.cat }; }
+  return h;
+};
+test("Kurzform bleibt, Standardwerte werden nicht gespeichert", () => {
+  assert.deepEqual(tidy(base), base);
+  const s = { part: "buttons", index: 1 } as const, a = writePart(base, s, "confirm", true);
+  assert.deepEqual(a.buttons[1], { entity: "cover.window", confirm: true }); assert.deepEqual(writePart(a, s, "confirm", false), base);
+});
+test("Leere Liste heißt keine, fehlende Liste heißt automatisch", () => { assert.deepEqual(tidy({ area: "a", buttons: [], footer: [], badge: [] }), { area: "a", badge: [], buttons: [], footer: [] }); assert.deepEqual(tidy({ area: "a", name: "", values: [""] }), { area: "a" }); });
+test("Unbekannte Angaben anderer Programme bleiben erhalten", () => assert.deepEqual(tidy({ ...base, visibility: [{ x: 1 }], grid_options: { columns: 6 } }).visibility, [{ x: 1 }]));
+test("Automatik anfassen macht daraus eine feste Liste", () => assert.deepEqual(writePart({ area: "a" }, { part: "buttons", index: 0 }, "show", "both", ["cover", "light"]).buttons, [{ entity: "cover", show: "both" }, "light"]));
+test("Einzelnes Badge ohne Liste wird verstanden", () => assert.deepEqual(readPart({ badge: "motion" }, { part: "badge", index: 0 }).entity, "motion"));
+test("Verschieben und Einfügen", () => { assert.deepEqual(move(["a", "b", "c"], 0, 3), ["b", "c", "a"]); assert.deepEqual(move(["a", "b", "c"], 2, 0), ["c", "a", "b"]); assert.deepEqual(insert(["a"], 1, "b"), ["a", "b"]); assert.equal(list(undefined), undefined); });
+test("Höchstens vier Knöpfe", () => assert.throws(() => validate({ buttons: [1, 2, 3, 4, 5] })));
+
+test("Leerer Raum macht keine Fehler", () => { const r = discover(house({}), { area: "a" }); assert.deepEqual([r.lights, r.covers, r.climate, r.temp, r.motion], [[], [], undefined, undefined, []]); });
+test("Lampe im Haushaltsgerät ist kein Raumlicht", () => {
+  const h = house({ "light.ceiling": {}, "light.dishwasher": { d: "x" }, "sensor.x1": { d: "x" }, "sensor.x2": { d: "x" }, "switch.x3": { d: "x" } });
+  assert.deepEqual(discover(h, { area: "a" }).lights, ["light.ceiling"]); assert.deepEqual(discover(h, { area: "a", lights: ["light.dishwasher"] }).lights, ["light.dishwasher"]);
+});
+test("Lichtgruppe zählt nicht doppelt", () => assert.deepEqual(discover(house({ "light.group": { a: { entity_id: ["light.x", "light.y"] } }, "light.x": {}, "light.y": {} }), { area: "a" }).lights, ["light.x", "light.y"]));
+test("Garagentor gehört nicht zu den Rollläden", () => assert.deepEqual(discover(house({ "cover.gate": { a: { device_class: "garage" } }, "cover.w": { a: { device_class: "shutter" } } }), { area: "a" }).covers, ["cover.w"]));
+test("Mehrere Temperaturfühler: nur ein eindeutiger wird genommen", () => {
+  const T = (n: string) => ({ s: "21", a: { device_class: "temperature", friendly_name: n } });
+  assert.equal(discover(house({ "sensor.o": T("Backofen"), "sensor.k": T("Küche Temperatur") }), { area: "a" }).temp, "sensor.k"); assert.equal(discover(house({ "sensor.o": T("Backofen"), "sensor.k": T("Kühlschrank") }), { area: "a" }).temp, undefined);
+});
+test("Badges nur bei vorhandenen Meldern, die etwas melden", () => {
+  const n = { window: "w", motion: "m" }, h = house({ "binary_sensor.w": { a: { device_class: "window" } }, "binary_sensor.m": { s: "off", a: { device_class: "motion" } } }), c = { area: "a" };
+  assert.deepEqual(badges(h, c, discover(h, c), n).map((b) => b.n), ["w"]); assert.deepEqual(badges(h, { ...c, badge: [] }, discover(h, c), n), []); const e = house({}); assert.deepEqual(badges(e, c, discover(e, c), n), []);
+});
+test("Schloss, Tor und Alarm sind nie über einen Regler erreichbar", () => {
+  const h = house({ "lock.x": {}, "cover.g": { a: { device_class: "garage", supported_features: 15 } }, "alarm_control_panel.a": {} });
+  for (const id of Object.keys(h.states)) { assert.ok(critical(h, id)); assert.deepEqual(fnsOf(h, [id], opt), []); }
+});
+test("Rollladen zeigt nie einen Winkel, auch wenn er Lamellenbefehle meldet", () => {
+  const f = (k: string) => fnsOf(house({ "cover.x": { a: { device_class: k, supported_features: 255 } } }), ["cover.x"], opt).map((x) => x.id);
+  assert.deepEqual(f("shutter"), ["pos"]); assert.deepEqual(f("blind"), ["pos", "tilt"]);
+});
+test("Nur was die Lampe kann", () => { const f = (m: string[]) => fnsOf(house({ "light.x": { a: { supported_color_modes: m } } }), ["light.x"], opt).map((x) => x.id); assert.deepEqual(f(["onoff"]), []); assert.deepEqual(f(["brightness"]), ["bri"]); assert.deepEqual(f(["color_temp", "hs"]), ["bri", "white", "hue"]); });
+test("Prozent zu und Prozent offen", () => { const h = house({ "cover.x": {} }), f: any = { id: "pos", ids: ["cover.x"] }; assert.equal(toPct(h, f, 60, opt), 40); assert.equal(toPct(h, f, 60, { ...opt, cover: "open" }), 60); assert.equal(fromPct(h, f, 40, opt), 60); assert.equal(angle(0, opt), 90); assert.equal(angle(100, opt), 0); });
+test("Solltemperatur hält die Schrittweite ein", () => { const h = house({ "climate.x": { a: { min_temp: 16, max_temp: 26, target_temp_step: 0.5 } } }), f: any = { id: "temp", ids: ["climate.x"] }; assert.equal(fromPct(h, f, 53, opt), 21.5); });
+test("Schalten je Geräteart", () => { const h = house({ "light.x": { s: "off" }, "scene.s": {}, "sensor.t": {}, "lock.l": { s: "locked" } }); assert.ok(toggle(h, ["light.x"])); assert.ok(toggle(h, ["scene.s"])); assert.equal(toggle(h, ["sensor.t"]), false); assert.ok(toggle(h, ["lock.l"])); assert.deepEqual(h.calls.map((c: any) => c[0] + "." + c[1]), ["light.turn_on", "scene.turn_on", "lock.unlock"]); assert.equal(isOn(h, "lock.l"), false); });
+
+test("Jeder Text ist übersetzt", () => {
+  const miss = new Set<string>();
+  for (const f of readdirSync("src")) { const s = readFileSync("src/" + f, "utf8"); for (const m of s.matchAll(/\bt\("([^"]+)"\)/g)) if (!(m[1] in EN)) miss.add(m[1]); for (const m of s.matchAll(/\b(?:l|ph|n): "([^"]+)"/g)) if (!(m[1] in EN)) miss.add(m[1]); }
+  assert.deepEqual([...miss], []);
+});
+test("Text erreicht auf jeder Farbfüllung 4,5:1", () => {
+  const hex = (x: string) => [1, 3, 5].map((i) => parseInt(x.slice(i, i + 2), 16)), L = (c: number[]) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const ratio = (a: number[], b: number[]) => { const [x, y] = [L(a), L(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); }, mix = (a: number[], b: number[], p: number) => a.map((v, i) => v * p + b[i] * (1 - p));
+  const dark = ["#ff8c3c", "#5ba4fc", "#35d0c0", "#5ac8fa", "#62d18c", "#ffc447", "#f0665b", "#b79cff"].map(hex), white = [2200, 2700, 3200, 4000, 5000, 6500].map(kelvin);
+  const bad: string[] = [], look = (n: string, card: string, ink: string, f1: number, cols: number[][]) => { for (const c of cols) { const bg = mix(c, hex(card), f1); for (const [k, i] of [["Name", hex(ink)], ["Zeile", mix(hex(ink), bg, 0.9)]] as const) { const r = ratio(i, bg); if (r < 4.5) bad.push(`${n} ${k} ${c} ${r.toFixed(2)}`); } } };
+  look("Standard", "#1d1e22", "#f2f3f5", 0.36, [...dark, ...white]); look("OLED", "#0c0d0f", "#f6f7f9", 0.4, [...["#ff7a1f", "#3f97ff", "#1fe0c8", "#3fc8ff", "#ffc01f"].map(hex), ...white]); look("Hell", "#ffffff", "#12151b", 0.55, [...["#f47a1c", "#4a9bff", "#14b8a6", "#2bb3ea", "#ffb400"].map(hex), ...white]);
+  assert.deepEqual(bad, []);
+});

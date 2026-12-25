@@ -1,0 +1,12 @@
+import { RondoCard } from "./card.ts";
+import { RondoCardEditor, RondoEditor } from "./editor.ts";
+import { RondoSettings, RondoSettingsCard } from "./settings-ui.ts";
+import { t, setLang } from "./i18n.ts";
+import pkg from "../package.json";
+const def = (n: string, c: CustomElementConstructor) => { if (!customElements.get(n)) customElements.define(n, c); };
+def("rondo-card", RondoCard); def("rondo-editor", RondoEditor as any); def("rondo-card-editor", RondoCardEditor); def("rondo-settings", RondoSettings); def("rondo-settings-card", RondoSettingsCard);
+setLang({ language: document.documentElement.lang || navigator.language });
+((window as any).customCards ??= []).push(
+  { type: "rondo-card", name: "Rondo", description: t("Raum oder Gerät wählen"), preview: false, documentationURL: "https://github.com/IngoPodolak/Rondo-Card" },
+  { type: "rondo-settings-card", name: t("Rondo-Einstellungen"), description: t("Zentrale Einstellungen"), preview: false });
+console.info(`%c RONDO %c ${pkg.version} `, "background:#5ba4fc;color:#0c0d0f;font-weight:700;border-radius:6px 0 0 6px", "background:#1d1e22;color:#f2f3f5;border-radius:0 6px 6px 0");
