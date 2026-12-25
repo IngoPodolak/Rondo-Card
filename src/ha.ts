@@ -84,7 +84,7 @@ export const appliance = (h: Hass, id: string) => /^home_?connect/.test(h.entiti
 export function contents(h: Hass, r: Room, shown = true): Content {
   const o: Content = { scenes: [], lights: [], covers: [], climates: [], motions: [], media: [], devices: [], appliances: [], power: [], gone: [] }, groups = new Map<string, string[]>();
   for (const id of r.all) { const k = devOf(h, id) ?? id; groups.set(k, [...(groups.get(k) ?? []), id]); }
-  const put = (k: keyof Content, id: string) => { const z = dead(h, id) ? "gone" : k; if (!o[z].includes(id)) o[z].push(id); };
+  const put = (k: Exclude<keyof Content, "sum">, id: string) => { const z = dead(h, id) ? "gone" : k; if (!o[z].includes(id)) o[z].push(id); };
   r.lights.forEach((id) => put("lights", id)); r.covers.forEach((id) => put("covers", id));
   [r.climate, ...r.all.filter((id) => dom(id) === "climate")].forEach((id) => id && put("climates", id));
   r.motion.forEach((id) => put("motions", id)); r.guards.forEach((id) => put("motions", id));
