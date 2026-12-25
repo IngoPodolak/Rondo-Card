@@ -39,7 +39,7 @@ export const sameDev = (h: Hass, a: string, b: string) => !!devOf(h, a) && devOf
 /** Schalter, der einen Bewegungsmelder sperrt. Erkannt am Namen, weil es dafür keine Geräteklasse gibt. */
 export const isGuard = (h: Hass, id: string) => ["switch", "input_boolean"].includes(dom(id)) && /sperre\b|sperren\b|gesperrt|(motion|presence|occupancy|detector)[ _-]?(lock|inhibit|block)/i.test(label(h, id) + " " + id.replace(/_/g, " ")) && !/kinder|child|t[uü]r|door/i.test(label(h, id) + id) && !gadget(h, id);
 /** Leistung am selben Gerät, etwa bei einer Messsteckdose. */
-export const powerOf = (h: Hass, id: string): string | undefined => { const d = devOf(h, id); return d ? Object.keys(h.entities).find((e) => h.entities[e].device_id === d && dom(e) === "sensor" && dc(h, e) === "power" && !h.entities[e].entity_category && !h.entities[e].hidden && !dead(h, e)) : undefined; };
+export const powerOf = (h: Hass, id: string): string | undefined => { const d = devOf(h, id), l = d ? Object.keys(h.entities).filter((e) => h.entities[e].device_id === d && dom(e) === "sensor" && dc(h, e) === "power" && !h.entities[e].entity_category && !h.entities[e].hidden && !dead(h, e)) : []; return l.find((e) => h.entities[e].platform === h.entities[id]?.platform) ?? l[0]; };
 const hasCamera = (h: Hass, id: string) => {
   const dev = h.entities?.[id]?.device_id;
   return !!dev && Object.values<any>(h.entities).some((e) => e.device_id === dev && dom(e.entity_id) === "camera");
@@ -78,8 +78,8 @@ export function discover(h: Hass, c: Obj): Room {
 }
 
 /** Alles für das Raumfenster, nach Bereichen sortiert. Bei jedem Gerät zählt nur seine Hauptsache, nicht jeder Einzelschalter. */
-export interface Content { scenes: string[]; lights: string[]; covers: string[]; climates: string[]; motions: string[]; media: string[]; devices: string[]; appliances: string[]; power: string[]; gone: string[] }
-const MAIN = ["vacuum", "lawn_mower", "climate", "humidifier", "fan", "media_player", "lock", "valve", "water_heater", "siren", "alarm_control_panel"];
+export interface Content { scenes: string[]; lights: string[]; covers: string[]; climates: string[]; motions: string[]; media: string[]; devices: string[]; appliances: string[]; power: string[]; sum?: string; gone: string[] }
+const MAIN = ["vacuum", "lawn_mower", "climate", "humidifier", "fan", "media_player", "lock", "valve", "water_heater", "alarm_control_panel"];
 export const appliance = (h: Hass, id: string) => /^home_?connect/.test(h.entities?.[id]?.platform ?? "");
 export function contents(h: Hass, r: Room, shown = true): Content {
   const o: Content = { scenes: [], lights: [], covers: [], climates: [], motions: [], media: [], devices: [], appliances: [], power: [], gone: [] }, groups = new Map<string, string[]>();
@@ -108,7 +108,10 @@ export function contents(h: Hass, r: Room, shown = true): Content {
   }
   // Verbrauch, der noch bei keinem gezeigten Gerät steht. Geräte mit vielen Leistungswerten sind Wechselrichter oder Zähler.
   const pw = r.all.filter((id) => dom(id) === "sensor" && dc(h, id) === "power" && !dead(h, id)), n = (id: string) => pw.filter((x) => sameDev(h, x, id)).length;
-  o.power = pw.filter((id) => n(id) < 3 && ![...o.devices, ...o.media].some((d) => sameDev(h, d, id)) && !o.appliances.some((d) => sameDev(h, d, id)));
+  // Eine Summe aus anderen Sensoren wird zum Gesamtwert und nicht noch einmal mitgezählt
+  const parts = (id: string): string[] => { const a = attr(h, id), l = a.entities ?? a.entity_id; return Array.isArray(l) ? l : []; }, sums = pw.filter((id) => parts(id).some((x) => pw.includes(x))).sort((a, b) => parts(b).length - parts(a).length);
+  o.sum = sums[0];
+  o.power = pw.filter((id) => n(id) < 3 && !sums.includes(id) && ![...o.devices, ...o.media].some((d) => sameDev(h, d, id)) && !o.appliances.some((d) => sameDev(h, d, id)));
   if (!shown) o.gone = [];
   return o;
 }

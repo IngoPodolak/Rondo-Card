@@ -81,15 +81,16 @@ export class RondoWindow extends LitElement {
   private room(c: Obj) {
     const h = this.hass, e: Eff = effective(h, c, settings.all), r = e.r, k = H.contents(h, r), a = c.area, on = k.lights.filter((id) => H.isOn(h, id)).length;
     const base = { area: a, ...(c.cover ? { cover: c.cover } : {}), ...(c.shade ? { shade: c.shade } : {}) }, watts = [...k.power, ...[...k.devices, ...k.media].map((id) => H.powerOf(h, id)!).filter(Boolean)];
+    const tilt = (id: string) => (H.isBlind(h, id, { shade: c.shade } as any) ? ["tilt"] : []), W = (l: string[]) => l.reduce((s, id) => s + +h.states[id].state * (h.states[id].attributes.unit_of_measurement === "kW" ? 1000 : 1), 0);
     const S: Record<string, () => any> = {
       scenes: () => (k.scenes.length || k.lights.length > 1 ? html`<div class="chips">${k.scenes.map((id) => html`<button class="chip" @click=${() => h.callService("scene", "turn_on", { entity_id: id })}><ha-icon .icon=${iconOf(h, id)}></ha-icon>${H.short(h, id, a)}</button>`)}${k.lights.length ? html`<button class="chip" ?disabled=${!on} @click=${() => h.callService("light", "turn_off", { entity_id: k.lights })}><ha-icon icon="mdi:lightbulb-off-outline"></ha-icon>${t("Licht aus")}</button>` : nothing}</div>` : nothing),
       lights: () => (k.lights.length ? html`${this.sep("lights", k.lights.length > 1 ? `${on} ${t("von")} ${k.lights.length} ${t("an")}` : "", k.lights)}${k.lights.length > 1 ? html`${this.tile({ ...base, lights: k.lights, footer: ["brightness", "white", "color"] }, a, true)}${k.lights.map((id) => this.tile({ entity: id }, a))}` : this.tile({ entity: k.lights[0], footer: ["brightness", "white", "presets", "color"] }, a, true)}` : nothing),
-      covers: () => (k.covers.length ? html`${this.sep("covers", "", k.covers)}${k.covers.map((id) => this.tile({ entity: id, ...(c.cover ? { cover: c.cover } : {}), ...(c.shade ? { shade: c.shade } : {}), footer: [{ entity: "cover", name: H.short(h, id, a) }, "tilt"] }, a, true))}` : nothing),
+      covers: () => (k.covers.length ? html`${this.sep("covers", "", k.covers)}${k.covers.map((id) => this.tile({ entity: id, ...(c.cover ? { cover: c.cover } : {}), ...(c.shade ? { shade: c.shade } : {}), footer: [{ entity: "cover", name: H.short(h, id, a) }, ...tilt(id)] }, a, true))}` : nothing),
       climates: () => { const cl = k.climates.filter((id) => H.dom(id) === "climate"), rest = k.climates.filter((id) => !cl.includes(id)); return k.climates.length ? html`${this.sep("climates", "", [...cl, r.temp, r.hum].filter((x): x is string => !!x), cl[0] && useHc() ? { entity: cl[0] } : undefined)}${cl.map((id) => this.tile({ entity: id, footer: [{ entity: "climate", name: H.short(h, id, a) }] }, a, true))}${rest.map((id) => this.dev(id, a))}` : nothing; },
       motions: () => (k.motions.length ? html`${this.sep("motions", "", k.motions.filter((id) => H.dom(id) === "binary_sensor"))}${k.motions.map((id) => this.tile({ entity: id, ...(H.isGuard(h, id) ? { icon: "mdi:motion-sensor-off", name: `${t("Sperre")}: ${H.short(h, id, a).replace(/\s*sperren?\s*/i, " ").trim() || t("Bewegungsmelder")}` } : {}) }, a))}` : nothing),
       media: () => (k.media.length ? html`${this.sep("media")}${k.media.map((id) => this.tile({ entity: id }, a))}` : nothing),
       devices: () => (k.devices.length + k.appliances.length ? html`${this.sep("devices")}${k.appliances.map((id) => this.dev(id, a))}${k.devices.map((id) => this.dev(id, a))}` : nothing),
-      power: () => (watts.length ? html`${this.sep("power", `${num(watts.reduce((s, id) => s + +h.states[id].state * (h.states[id].attributes.unit_of_measurement === "kW" ? 1000 : 1), 0), 0)} W`, watts)}${k.power.map((id) => this.tile({ entity: id }, a))}` : nothing),
+      power: () => (watts.length || k.sum ? html`${this.sep("power", `${num(W(k.sum ? [k.sum] : watts), 0)} W`, k.sum ? [k.sum] : watts)}${k.power.map((id) => this.tile({ entity: id }, a))}` : nothing),
     };
     const out = e.popup.map((raw) => { const b = expand("popup", raw), x = b.card ? this.card(b.card) : S[b.entity] ? S[b.entity]() : h.states[b.entity] ? this.dev(b.entity, a) : nothing; return x === nothing ? nothing : html`<section>${x}</section>`; }), some = out.filter((x) => x !== nothing).length;
     return html`<div class="b ${some > 3 ? "cols" : ""}">${out}${some ? nothing : html`<p class="mut">${t("In diesem Raum wurde noch nichts gefunden. Über den Editor kannst du Geräte zuordnen.")}</p>`}
@@ -101,7 +102,7 @@ export class RondoWindow extends LitElement {
   }
   // ---------- Einzelnes Gerät ----------
   private single(c: Obj) {
-    const h = this.hass, id = c.entity, d = H.dom(id), conf = { ...c, size: undefined, buttons: undefined, footer: d === "light" ? ["brightness", "white", "presets", "color"] : d === "cover" ? ["cover", "tilt"] : d === "climate" ? ["climate"] : undefined };
+    const h = this.hass, id = c.entity, d = H.dom(id), conf = { ...c, size: undefined, buttons: undefined, footer: d === "light" ? ["brightness", "white", "presets", "color"] : d === "cover" ? ["cover", ...(H.isBlind(h, id, { shade: c.shade } as any) ? ["tilt"] : [])] : d === "climate" ? ["climate"] : undefined };
     return html`<div class="b"><section>${useHc() && (HCD.includes(d) || H.appliance(h, id)) ? this.hc(id, false) : ["light", "cover", "climate"].includes(d) ? this.tile(conf, undefined, true) : this.tile(conf, undefined, false, true)}</section></div>`;
   }
   // Nach unten schieben schließt
