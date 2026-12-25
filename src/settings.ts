@@ -1,10 +1,10 @@
-import type { Obj } from "./config.ts";
+import { live, type Obj } from "./config.ts";
 import type { Hass, Opt } from "./ha.ts";
 /** Zentrale Einstellungen. „Für alle“ liegt im Systemspeicher von Home Assistant, „nur mich“ beim Benutzer. */
 export const BASE: Obj = {
   symg_tap: "toggle", symg_hold: "popup", symr_tap: "popup", symr_hold: "toggle", btn_tap: "toggle", btn_hold: "mode", tile_tap: "grow", tile_hold: "popup",
   press: 500, reset: 10, light_tile: "two", light_room: "one", light_color: true, cover: "closed", angle: "deg", angle0: 90, angle100: 0,
-  style: "auto", glass: "auto", transparency: 55, blur: 18, corners: "round", hc_card: true,
+  style: "auto", glass: "auto", transparency: 55, blur: 18, corners: "round", hc_card: true, lock: 120, ask_outlet: true, room_line: "climate",
 };
 export type Scope = "user" | "system";
 class Settings extends EventTarget {
@@ -19,6 +19,9 @@ class Settings extends EventTarget {
     sub("frontend/subscribe_user_data", "rondo", (v) => (this.data.user = v || {}));
     sub("frontend/subscribe_system_data", "rondo", (v) => { this.data.system = v || {}; this.ready = true; });
     sub("frontend/subscribe_user_data", "hc_glass", (v) => (this.hc = v || undefined));
+    // Räume und Sperren kommen von der Integration. Fehlt sie, fragt Rondo nach jeder neuen Verbindung noch einmal.
+    let on = false; const c = h.connection, ask = () => { if (on) return; on = true; c.subscribeMessage((m: any) => { live.server = !!m; live.rooms = m?.rooms ?? {}; live.locks = m?.locks ?? {}; this.ping(); }, { type: "rondo/subscribe" }).catch(() => { on = false; }); };
+    ask(); c.addEventListener?.("ready", ask);
   }
   ping() { this.dispatchEvent(new Event("change")); }
   get all(): Obj { return { ...BASE, ...this.data.system, ...this.data.user }; }

@@ -1,0 +1,56 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Rondo",
+        "description": "Adds the Rondo cards, shared rooms and timed locks for motion detectors. There is nothing to enter."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Rondo is already set up."
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Rondo is not set up."
+    }
+  },
+  "services": {
+    "lock": {
+      "name": "Lock detector",
+      "description": "Locks a motion detector, optionally for a limited time.",
+      "fields": {
+        "entity_id": {
+          "name": "Lock",
+          "description": "Switch, helper or automation that locks the detector."
+        },
+        "invert": {
+          "name": "Locked when off",
+          "description": "Turn on if the detector is locked while the switch is off."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "How long to lock. Without duration and time the lock stays until it is released."
+        },
+        "until": {
+          "name": "Until",
+          "description": "Lock until the clock next shows this time."
+        }
+      }
+    },
+    "unlock": {
+      "name": "Release detector",
+      "description": "Releases a motion detector and removes the end time.",
+      "fields": {
+        "entity_id": {
+          "name": "Lock",
+          "description": "Switch, helper or automation that locks the detector."
+        },
+        "invert": {
+          "name": "Locked when off",
+          "description": "Turn on if the detector is locked while the switch is off."
+        }
+      }
+    }
+  }
+}

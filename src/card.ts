@@ -1,40 +1,46 @@
 import { LitElement, html, css, svg, nothing, type TemplateResult } from "lit";
-import { expand, isList, tidy, validate, type Obj, type Sel } from "./config.ts";
+import { expand, isList, KINDS, live, merged, tidy, validate, type Obj, type Sel } from "./config.ts";
 import * as H from "./ha.ts";
 import type { Fn, Hass } from "./ha.ts";
 import { effective, target, tracked, primary, iconOf, hvacColor, hvacIcon, type Eff, type Target } from "./auto.ts";
 import { applyLook, settings } from "./settings.ts";
 import { num, setLang, t } from "./i18n.ts";
 import { colors, looks, named } from "./style.ts";
-import { openWindow, windowFor } from "./window.ts";
+import { isBeside, openWindow, tick, windowFor } from "./window.ts";
+import { board, noDetails } from "./extra.ts";
+import { demo } from "./demo.ts";
+import { Foreign } from "./foreign.ts";
+import { cfgRef } from "./ui.ts";
 
 const WHITE = "linear-gradient(90deg,#ff9234,#ffdfae 50%,#bcd9ff)", HUE = "linear-gradient(90deg,#ff7a6b,#ffc447 14%,#8fdc7a 30%,#5fd6d0 48%,#6da8ff 62%,#b78cff 76%,#ff7fb8 90%,#ff7a6b)";
 const HUES: [number, string][] = [[15, "Rot"], [40, "Orange"], [70, "Gelb"], [160, "Grün"], [185, "Türkis"], [205, "Himmelblau"], [255, "Blau"], [320, "Violett"], [361, "Rot"]];
-const LABEL: Record<string, string> = { bri: "Helligkeit", white: "Weißton", hue: "Farbe", pos: "Rollladen", tilt: "Winkel", temp: "Solltemperatur", hum: "Sollfeuchte", fan: "Stufe", vol: "Lautstärke" };
+const LABEL: Record<string, string> = { bri: "Helligkeit", white: "Weißton", hue: "Farbe", pos: "Rollladen", tilt: "Winkel", temp: "Solltemperatur", hum: "Sollfeuchte", fan: "Stufe", vol: "Lautstärke", lock: "Sperrdauer", num: "Wert" };
 const fire = (el: EventTarget, type: string, detail: any) => el.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
 const clamp = (v: number, a = 0, b = 100) => Math.min(b, Math.max(a, v));
 interface Act { zone: "sym" | "btn" | "tile"; x?: Target; b?: Obj }
 
 export class RondoCard extends LitElement {
-  static properties = { hass: { attribute: false }, sel: { attribute: false }, edit: { type: Boolean }, bare: { type: Boolean }, room: { attribute: false }, expanded: { attribute: false }, _c: { state: true }, _open: { state: true }, _m: { state: true }, _ask: { state: true }, _tight: { state: true } };
-  declare hass: Hass; declare sel?: Sel; declare edit: boolean; declare bare: boolean; declare room?: string; win?: { hass: Hass }; declare expanded?: boolean;
-  declare _c?: Obj; declare _open: boolean; declare _m?: { k: string; fn: Fn }; declare _ask?: { n: string; run: () => void }; declare _tight: number;
+  static properties = { hass: { attribute: false }, sel: { attribute: false }, edit: { type: Boolean }, bare: { type: Boolean }, room: { attribute: false }, expanded: { attribute: false }, preview: { attribute: false }, _c: { state: true }, _open: { state: true }, _m: { state: true }, _ask: { state: true }, _tight: { state: true } };
+  declare hass: Hass; declare sel?: Sel; declare edit: boolean; declare bare: boolean; declare room?: string; declare preview: boolean; connectedWhileHidden = true; declare expanded?: boolean;
+  declare _c?: Obj; declare _open: boolean; declare _m?: { k: string; fn: Fn }; declare _ask?: { n: string; q: string; run: () => void }; declare _tight: number;
+  private raw_?: Obj; private rooms?: any; private fx = new Foreign(() => this.requestUpdate());
   private e!: Eff; private ids: string[] = []; private fns: Fn[] = []; private pend = new Map<string, { p: number; t: number; s: any[] }>();
   private g?: any; private last = 0; private ate = false; private ro?: ResizeObserver; private tm: any; private askT: any; private w = 0; private seen = false;
   constructor() { super(); this._open = false; this._tight = 0; }
   static getConfigElement() { return document.createElement("rondo-card-editor"); }
   static getStubConfig() { return {}; }
-  setConfig(c: Obj) { validate(c); this._c = c; }
+  setConfig(c: Obj) { validate(c); this.raw_ = c; this._c = merged(c); this.toggleAttribute("part", KINDS.includes(c.kind)); }
   getCardSize() { return this._c?.size === "large" ? 4 : 1; }
-  getGridOptions() { const s = this._c?.size; return { columns: s === "mini" ? 2 : s === "half" ? 6 : 12, rows: "auto", min_columns: s === "mini" ? 1 : s === "half" ? 4 : 6 }; }
-  private onSet = () => this.requestUpdate();
+  getGridOptions() { const s = this._c?.size; if (KINDS.includes(this._c?.kind)) return { columns: "full", rows: "auto", min_columns: 6 }; return { columns: s === "mini" ? 2 : s === "half" ? 6 : 12, rows: "auto", min_columns: s === "mini" ? 1 : s === "half" ? 4 : 6 }; }
+  private onSet = () => { if (this.rooms !== live.rooms && this.raw_) { this.rooms = live.rooms; this._c = merged(this.raw_); } this.requestUpdate(); };
   connectedCallback() {
-    super.connectedCallback(); settings.addEventListener("change", this.onSet);
+    super.connectedCallback(); if (this.raw_) this._c = merged(this.raw_); settings.addEventListener("change", this.onSet);
     this.ro = new ResizeObserver(() => { const w = this.offsetWidth; if (Math.abs(w - this.w) > 2) { this.w = w; this._tight = 0; this.requestUpdate(); } }); this.ro.observe(this);
   }
   disconnectedCallback() { super.disconnectedCallback(); settings.removeEventListener("change", this.onSet); this.ro?.disconnect(); clearTimeout(this.tm); clearTimeout(this.askT); this.stop(); }
   shouldUpdate(ch: Map<string, any>) {
-    if (ch.has("hass") && this.win) this.win.hass = this.hass;
+    if (ch.has("hass") && this.hass) { if (!this.edit) { tick(this.hass); board.connect(this.hass); } this.fx.update(this.hass); }
+    if (KINDS.includes(this._c?.kind) || this._c?.demo) return true;
     if (ch.size !== 1 || !ch.has("hass")) return true;
     const o = ch.get("hass"), h = this.hass;
     return !o || o.locale !== h.locale || o.themes !== h.themes || o.entities !== h.entities || o.areas !== h.areas || this.ids.some((id) => o.states[id] !== h.states[id]);
@@ -72,6 +78,8 @@ export class RondoCard extends LitElement {
       case "tilt": return isNaN(v) ? "–" : o.angle === "deg" ? `${H.angle(v, o)}°` : `${Math.round(v)} %`;
       case "hum": return isNaN(v) ? "–" : `${Math.round(v)} %`;
       case "temp": return isNaN(v) ? "–" : `${num(v)} ${h.config?.unit_system?.temperature ?? "°C"}`;
+      case "num": return isNaN(v) ? "–" : `${num(v, 2, 0)}${h.states[f.ids[0]]?.attributes.unit_of_measurement ? " " + h.states[f.ids[0]].attributes.unit_of_measurement : ""}`;
+      case "lock": { const m = H.STEPS[Math.round(v)]; if (this.g?.fn || this.pend.has(this.key(f))) return m === 0 ? t("Freigeben") : m < 0 ? t("Dauerhaft") : m < 60 ? `${m} ${t("Min.")}` : `${m / 60} ${t("Std.")}`; return v < 1 ? t("Melder aktiv") : `${t("Gesperrt")} ${this.until()}`.trim(); }
       case "fan": return v < 1 ? t("Aus") : `${Math.round(v)} %`;
       default: return isNaN(v) ? "–" : `${Math.round(v)} %`;
     }
@@ -82,7 +90,7 @@ export class RondoCard extends LitElement {
     if (this.rest(f)) return "var(--mut)";
     const h = this.hass, on = H.anyOn(h, f.ids);
     if (["bri", "white", "hue"].includes(f.id)) return on ? (this.e.o.lightColor ? H.lightColor(h, f.ids) : "var(--ye)") : "var(--mut)";
-    return { pos: "var(--bl)", tilt: "var(--bl)", temp: hvacColor(H.dom(f.ids[0]) === "climate" ? h.states[f.ids[0]]?.state : ""), hum: "var(--te)", fan: on ? "var(--cy)" : "var(--mut)", vol: "var(--te)" }[f.id as string]!;
+    return { pos: "var(--bl)", tilt: "var(--bl)", temp: hvacColor(H.dom(f.ids[0]) === "climate" ? h.states[f.ids[0]]?.state : ""), hum: "var(--te)", fan: on ? "var(--cy)" : "var(--mut)", vol: "var(--te)", num: "var(--bl)", lock: this.val(f) >= 1 ? "var(--re)" : "var(--gr)" }[f.id as string]!;
   }
   private active(): Fn | undefined { return this._m?.fn ?? this.e.fn; }
   private temp(): string {
@@ -99,9 +107,9 @@ export class RondoCard extends LitElement {
 
   // ---------- Aktionen ----------
   private haptic(k = "light") { fire(window, "haptic", k); if (k === "medium") navigator.vibrate?.(18); }
-  private ask(n: string, run: () => void) { this._ask = { n, run }; clearTimeout(this.askT); this.askT = setTimeout(() => (this._ask = undefined), 7000); this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>(".ask .yes")?.focus({ preventScroll: true })); }
+  private ask(n: string, run: () => void, q = "Wirklich auslösen?") { this._ask = { n, run, q }; clearTimeout(this.askT); this.askT = setTimeout(() => (this._ask = undefined), 7000); this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>(".ask .yes")?.focus({ preventScroll: true })); }
   /** Jede Auslösung läuft hier durch, damit Schlösser und Tore ohne Ausnahme nachfragen. */
-  private guard(ids: string[], ask: boolean, n: string, run: () => void) { if (ask || ids.some((id) => H.critical(this.hass, id))) this.ask(n, run); else run(); }
+  private guard(ids: string[], ask: boolean, n: string, run: () => void) { if (ask || ids.some((id) => H.critical(this.hass, id))) this.ask(n, run); else if (settings.all.ask_outlet && H.outletOn(this.hass, ids)) this.ask(n, run, "Wirklich ausschalten?"); else run(); }
   private setMode(x: Target | undefined): boolean {
     let fns = x?.fns ?? []; const a = this.active();
     if (x?.word === "color") fns = [...x.fns, ...(this.e.fn && !x.fns.some((f) => f.id === this.e.fn!.id) ? [this.e.fn] : [])];
@@ -122,6 +130,7 @@ export class RondoCard extends LitElement {
     const x = a.x ?? target(h, c, this.e.r, this.e.o, c.entity ? "power" : this.e.r.lights.length ? "light" : this.e.r.covers.length ? "cover" : "temperature");
     switch (what) {
       case "toggle": {
+        if (x.word === "motion") return this.e.r.guards.length ? this.lock(H.guarded(h, this.e.r) ? false : { minutes: settings.all.lock }) : this.more(first);
         if (["temperature", "color"].includes(x.word) && x.fns.length) return void this.setMode(x);
         const can = ids.length && !["sensor", "binary_sensor"].includes(H.dom(first)) && x.word !== "temperature";
         if (!can) return this.more(x.word === "temperature" ? this.e.r.temp ?? first : first);
@@ -132,13 +141,17 @@ export class RondoCard extends LitElement {
         // Knopf mit genau einem Gerät öffnet dieses Gerät, sonst öffnet sich der Raum
         const cfg = a.zone === "btn" && ids.length === 1 && !c.entity ? { entity: first } : c;
         if (a.zone === "btn" && !ids.length) return this.more(first);
-        return windowFor(h, cfg) ? openWindow(this, cfg, h) : this.more(first);
+        if (cfg === c && c.window && board.open(c.window)) return;
+        return windowFor(h, cfg) ? void openWindow(this, cfg === c ? this.raw_! : cfg, h) : this.more(first);
       }
-      case "grow": if ((c.size ?? "row") === "row" && this.e.footer.length) this._open = !this._open; else if (c.size !== "large") { if (windowFor(h, c)) openWindow(this, c, h); else this.more(first); } return;
+      case "grow": if ((c.size ?? "row") === "row" && this.e.footer.length) this._open = !this._open; else if (c.size !== "large") { if (c.window && board.open(c.window)) return; if (windowFor(h, c)) openWindow(this, this.raw_!, h); else this.more(first); } return;
       case "history": return this.more(x.word === "temperature" ? this.e.r.temp ?? first : first, "history");
       case "more-info": return this.more(first);
     }
   }
+  private lock(end: Parameters<typeof H.setLock>[3]) { this.haptic(); return void H.setLock(this.hass, this.e.r.guards, this.e.r.inv, end); }
+  /** „bis 18:42“, an einem anderen Tag mit Wochentag. */
+  private until(): string { const d = H.lockEnd(this.hass, this.e.r.guards, this.e.r.inv); if (!d) return ""; const l = this.hass.locale?.language, z = this.hass.locale?.time_zone === "server" ? this.hass.config?.time_zone : undefined, o = { hour: "2-digit", minute: "2-digit", timeZone: z } as const; return `${t("bis")} ${d.toLocaleString(l, +d - Date.now() > 72e6 || new Date().toLocaleDateString(l, { timeZone: z }) !== d.toLocaleDateString(l, { timeZone: z }) ? { weekday: "short", ...o } : o)}`; }
   /** Knöpfe mit eindeutiger Aktion führen immer genau diese aus. */
   private direct(x: Target): boolean {
     const h = this.hass, e = { entity_id: x.ids }, svc = { up: "open_cover", stop: "stop_cover", down: "close_cover" }[x.word];
@@ -146,7 +159,7 @@ export class RondoCard extends LitElement {
     if (svc) { this.guard(svc === "stop_cover" ? [] : x.ids, false, `${H.label(h, x.ids[0])}: ${x.name}`, () => this.hass.callService("cover", svc, e)); return true; }
     if (x.word === "minus" || x.word === "plus") {
       const f = x.fns[0]; if (!f) return true;
-      const [lo, hi, st] = H.range(h, f), step = f.id === "temp" ? st : Math.max(st, f.id === "fan" ? 10 : 5), v = this.val(f);
+      const [lo, hi, st] = H.range(h, f), step = f.id === "temp" || f.id === "num" ? st : Math.max(st, f.id === "fan" ? 10 : 5), v = this.val(f);
       const n = clamp((isNaN(v) ? lo : v) + (x.word === "plus" ? step : -step), lo, hi); this.commit(f, H.toPct(h, f, n, this.e.o), n); return true;
     }
     return false;
@@ -223,10 +236,11 @@ export class RondoCard extends LitElement {
   private button(raw: any, i: number) {
     const h = this.hass, b = expand("buttons", raw), x = target(h, this._c!, this.e.r, this.e.o, b.entity), id = x.ids[0], d = H.dom(id), w = x.word, f = this.active();
     let icon = b.icon ?? x.icon, on = false, c = "var(--bl)", v = "", show = b.show;
-    const gone = w === "temperature" ? this.temp() === "–" : !x.ids.length || x.ids.every((e) => H.dead(h, e));
+    const gone = w === "temperature" ? (this.e.r.climate ? H.dead(h, this.e.r.climate) : this.temp() === "–") : !x.ids.length || x.ids.every((e) => H.dead(h, e));
     const mine = !!f && !!this._m && x.fns.some((q) => this.key(q) === this.key(f));
-    if (w === "temperature") { v = this.temp(); on = f?.id === "temp" && mine; c = "var(--or)"; if (show === "auto") show = b.icon ? "icon" : "value"; }
+    if (w === "temperature") { v = this.temp(); const k = this.e.r.climate && h.states[this.e.r.climate], act = k?.attributes.hvac_action, m = k?.state; on = !!k && (act ? ["heating", "cooling", "drying", "preheating"].includes(act) : !["off", "unavailable", "unknown"].includes(m)); c = act === "cooling" ? "var(--cy)" : act === "drying" ? "var(--te)" : act ? "var(--or)" : hvacColor(m); if (mine && f?.id === "temp") { on = true; c = "var(--or)"; } if (show === "auto") show = b.icon || k ? "icon" : "value"; }
     else if (w === "color") { on = f?.id === "white" || f?.id === "hue"; c = this.e.o.lightColor ? H.lightColor(h, x.ids) : "var(--ye)"; }
+    else if (w === "motion") { const L = H.guarded(h, this.e.r); on = L || this.e.r.motion.some((e) => H.isOn(h, e)); c = L ? "var(--re)" : "var(--gr)"; v = L ? t("Gesperrt") : ""; }
     else if (["up", "stop", "down", "minus", "plus"].includes(w)) { const m = H.moving(h, x.ids); on = (w === "up" && m === "opening") || (w === "down" && m === "closing"); }
     else if (d === "light") { on = H.anyOn(h, x.ids); c = this.e.o.lightColor ? H.lightColor(h, x.ids) : "var(--ye)"; if (w === "light" && !b.icon) icon = mine && f!.id !== "bri" ? "mdi:palette" : on ? "mdi:lightbulb" : "mdi:lightbulb-outline"; v = this.text({ id: "bri", ids: x.ids }); }
     else if (d === "cover") { on = x.ids.some((e) => H.coverPos(h, e) < 100) && !gone; v = this.text({ id: "pos", ids: x.ids }); if (H.moving(h, x.ids)) icon = H.canStop(h, x.ids) ? "mdi:stop" : icon; }
@@ -238,35 +252,46 @@ export class RondoCard extends LitElement {
         <select aria-label=${b.name ?? x.name} ?disabled=${this.edit || gone} @pointerdown=${(e: Event) => e.stopPropagation()} @click=${(e: Event) => e.stopPropagation()} @change=${(e: any) => this.mode(id, hv ? "hvac_mode" : "fan_mode", e.target.value)}>${o.map((m) => html`<option value=${m} ?selected=${m === cur}>${this.modeName(id, hv ? "hvac_mode" : "fan_mode", m)}</option>`)}</select></span>`;
     }
     if (b.visible === "active" && !on && !this.edit) return nothing;
-    if (w === "temperature" && this._tight >= 2 && !this.edit) return nothing;
     if (show === "auto") show = "icon";
     return html`<button class="b ${on && !gone && b.state_color ? "on" : ""} ${gone ? "gone" : ""} ${this.cls("buttons", i)}" style="--k:${named(b.color) ?? c}" data-z="btn" data-part="buttons" data-i=${i} aria-label="${b.name ?? x.name}${v ? ", " + v : ""}">
       ${show !== "value" ? html`<ha-icon class=${d === "fan" && on && w !== "power" ? "spin" : ""} .icon=${icon}></ha-icon>` : nothing}${show !== "icon" && v ? html`<span>${v}</span>` : nothing}</button>`;
   }
   private line(f?: Fn): string {
-    const c = this._c!, h = this.hass, r = this.e.r, out: string[] = [], showTemp = !c.entity && r.temp && (this._tight >= 2 || !this.e.buttons.some((b) => expand("buttons", b).entity === "temperature"));
-    if (showTemp && f) out.push(this.temp());
+    const c = this._c!, h = this.hass, r = this.e.r, out: string[] = [];
+    // Raum in Ruhe: Temperatur und Feuchte. Beim Wischen und kurz danach steht dort der Wert, der sich gerade ändert.
+    if (!c.entity && !this._m && !this.g?.fn && !(f && this.pend.has(this.key(f))) && settings.all.room_line === "climate") {
+      const a = this.temp(), b = parseFloat(h.states[r.hum!]?.state), more = [...this.doors(), ...(H.guarded(h, r) ? [`${t("Melder gesperrt")} ${this.until()}`.trim()] : []), ...(c.values || []).filter((id: string) => h.states[id]).map((id: string) => this.state(id))];
+      if (a !== "–" || !isNaN(b)) return [a === "–" ? "" : a.replace("°", ` ${h.config?.unit_system?.temperature ?? "°C"}`), isNaN(b) ? "" : `${Math.round(b)} %`, ...more].filter(Boolean).join(", ");
+    }
+    const showTemp = !c.entity && r.temp;
+    if (showTemp && f && !this._m && !this.g?.fn && !this.pend.has(this.key(f))) out.push(this.temp());
     if (c.entity && H.dom(c.entity) === "climate" && f?.id === "temp") {
       const st = h.states[c.entity], cur = st.attributes.current_temperature, off = st.state === "off";
       return [H.dead(h, c.entity) ? t("Nicht erreichbar") : this.modeName(c.entity, "hvac_mode", st.state), off && !this.g ? (cur === undefined ? "" : num(cur) + " °C") : `${cur === undefined ? "" : num(cur) + "° → "}${this.text(f)}`].filter(Boolean).join(", ");
     }
+    if (f?.id === "lock") return this.text(f);
     if (f && this.rest(f) && !this.g) out.push(t("Aus"));
     if (f) out.push(c.entity || f.id === "white" || f.id === "hue" ? (c.entity && f.id === "temp" ? `${t("Soll")} ${this.text(f)}` : this.text(f)) : f.id === "bri" ? (H.anyOn(h, f.ids) || this.g ? `${t("Licht")} ${this.text(f)}` : f.ids.every((i) => H.dead(h, i)) ? this.text(f) : t("Licht aus")) : f.id === "temp" ? `${t("Soll")} ${this.text(f)}` : this.text(f));
     else if (c.entity) out.push(this.state(c.entity));
     else if (r.lights.length) out.push(t(H.anyOn(h, r.lights) ? "Licht" : "Licht aus") + (H.anyOn(h, r.lights) ? ` ${t("an")}` : ""));
     else if (showTemp) out.push(this.temp());
-    else { const b = H.badges(h, c, r, { window: t("Fenster offen"), motion: t("Bewegung erkannt") }); if (b[0]) out.push(b[0].n); }
+    else { const b = H.badges(h, c, r, { window: t("Fenster offen"), motion: t("Bewegung erkannt") }).filter((x) => x.n); if (b[0]) out.push(b[0].n); }
     if (c.entity && H.attr(h, c.entity).current_temperature !== undefined) out.push(num(H.attr(h, c.entity).current_temperature) + "°");
+    if (!c.entity && !this.g && !this._m) out.push(...this.doors());
+    if (!c.entity && !this.g && H.guarded(h, r)) out.push(`${t("Melder gesperrt")} ${this.until()}`.trim());
     const pw = c.entity && !c.values && H.dom(c.entity) !== "sensor" && H.powerOf(h, c.entity); if (pw) out.push(this.state(pw));
     for (const id of c.values || []) if (h.states[id]) out.push(this.state(id));
-    return out.join(", ");
+    const s = out.join(", "); return s && s[0].toUpperCase() + s.slice(1);
   }
+  /** Schloss oder Tor des Raums, zum Beispiel „verriegelt“. */
+  private doors() { return this._c!.entity ? [] : this.e.r.all.filter((id) => H.critical(this.hass, id) && !H.dead(this.hass, id) && H.dom(id) !== "alarm_control_panel").slice(0, 2).map((id) => this.state(id).toLowerCase()); }
   private window(ids: string[]) {
     const h = this.hass, closed = 100 - (this.g?.fn?.id === "pos" ? this.val(this.g.fn) : H.coverPos(h, ids[0])), m = H.moving(h, ids), blind = H.isBlind(h, ids[0], this.e.o), tilt = H.attr(h, ids[0]).current_tilt_position ?? 0;
     const n = 12, q = 104 / n, th = blind ? Math.max(1.6, (q - 0.6) * (1 - tilt / 100)) : q - 0.8;
     return html`<div class="win ${m ?? ""}"><svg viewBox="0 0 400 104" preserveAspectRatio="none" style="transform:translateY(${closed - 100}%)">${Array.from({ length: n }, (_, i) => svg`<rect y=${i * q + (q - th) / 2} width="400" height=${th}/>`)}</svg>${m ? html`<em><ha-icon icon=${m === "closing" ? "mdi:arrow-down" : "mdi:arrow-up"}></ha-icon>${t(m === "closing" ? "Fährt zu" : "Fährt auf")}</em>` : nothing}</div>`;
   }
   private foot(raw: any): TemplateResult | typeof nothing {
+    if (raw?.card) return this.fx.get(raw.card, this.hass) ?? nothing;
     const h = this.hass, b = expand("footer", raw), x = target(h, this._c!, this.e.r, this.e.o, b.entity), f = this.active(), call = (d: string, s: string, a: Obj = {}) => () => this.hass.callService(d, s, { entity_id: x.ids, ...a });
     const fns = (ids: Fn[]) => ids.map((q) => this.slider(q, b.name));
     const shown = (q: Fn) => !this.edit && !this.bare && !this._c!.footer && f && this.key(q) === this.key(f);
@@ -282,6 +307,12 @@ export class RondoCard extends LitElement {
     }
     if (x.word === "climate" || (!x.word && H.dom(x.ids[0]) === "climate")) return x.ids.length ? this.climate(x.ids[0], true, b.name) : nothing;
     if (x.word === "temperature" && x.ids.length) return this.climate(x.ids[0], false, b.name);
+    if (x.word === "motion") {
+      const r = this.e.r; if (!r.guards.length) return html`<div class="s flat"><span><ha-icon .icon=${x.icon}></ha-icon>${b.name ?? x.name}</span><b>${t(r.motion.some((e) => H.isOn(h, e)) ? "Bewegung erkannt" : "Ruhe")}</b></div>`;
+      const L = H.guarded(h, r), end = H.lockEnd(h, r.guards, r.inv), dead = r.guards.every((e) => H.dead(h, e)), chip = (n: string, e: any, on: boolean) => html`<button class="chip" style="--k:${e ? "var(--re)" : "var(--gr)"}" aria-pressed=${on} ?disabled=${dead} @click=${() => !this.edit && this.lock(e)}>${t(n)}</button>`;
+      return html`<div class="lab"><span>${b.name ?? x.name}</span><b class=${L ? "lk" : ""}>${dead ? t("Nicht erreichbar") : L ? html`<ha-icon icon="mdi:motion-sensor-off"></ha-icon>${t("Gesperrt")} ${this.until()}` : !this.bare && r.motion.some((e) => H.isOn(h, e)) ? t("Bewegung erkannt") : t("Aktiv")}</b></div>
+        <div class="chips">${chip("Aktiv", false, !L && !dead)}${live.server || h.demo ? html`${chip("30 Min.", { minutes: 30 }, false)}${chip("2 Std.", { minutes: 120 }, false)}${chip("Bis morgen", { until: "06:00:00" }, false)}` : nothing}${chip(live.server || h.demo ? "Dauerhaft" : "Sperren", {}, L && !end)}</div>`;
+    }
     if (x.word === "tilt") {
       if (x.fns.length) return html`${fns(x.fns)}`;
       const ids = this.e.r.covers.filter((id) => (H.attr(h, id).supported_features ?? 0) & 48); if (!ids.length) return nothing;
@@ -346,13 +377,15 @@ export class RondoCard extends LitElement {
   render() {
     const h = this.hass, c = this._c; if (!h || !c) return nothing;
     if (c.kind === "section") return this.section();
+    if (c.demo && !h.demo) return html`<rondo-card .hass=${demo.hass(h)} ?edit=${this.edit} .preview=${this.preview} .sel=${this.sel} .expanded=${this.expanded} @hass-more-info=${(e: Event) => noDetails(this, e)} ${cfgRef(c)}></rondo-card>`;
+    if (KINDS.includes(c.kind)) return html`<rondo-extra .hass=${h} .config=${c} ?edit=${this.edit} ?preview=${this.preview} .sel=${this.sel}></rondo-extra>`;
     if (!c.area && !c.entity) return html`<div class="t"><div class="r"><span class="sym" style="--c:var(--bl)"><ha-icon icon="mdi:shape-plus-outline"></ha-icon></span><span class="tx"><b>Rondo</b><span>${t("Raum oder Gerät wählen")}</span></span></div></div>`;
     this.fns = [];
     if (this.bare) { this.seen = true; return html`<div class="bare" style="--c:var(--bl)" @pointerdown=${this.down} @click=${this.onClick} @keydown=${this.keyd} @contextmenu=${this.noMenu}>${this.e.footer.map((b) => { const x = this.foot(b); return x === nothing ? nothing : html`<div class="fi">${x}</div>`; })}</div>`; }
     const area = h.areas?.[c.area], ic = expand("icon", c.icon), size = c.size ?? "row", f = size === "row" || size === "large" || this._m ? this.active() : this.e.fn;
     const st = c.entity && h.states[c.entity], idle = f ? (f.id === "pos" || f.id === "tilt" ? f.ids.every((id) => H.coverPos(h, id) >= 100) : this.rest(f)) : !(st && H.isOn(h, c.entity) && !["sensor", "button", "scene", "person"].includes(H.dom(c.entity)));
     const col = named(ic.color) ?? (idle ? "var(--mut)" : f ? this.color(f) : H.dom(c.entity) === "lock" ? "var(--re)" : "var(--bl)"), icon = ic.icon ?? (H.dom(c.entity) === "lock" && H.isOn(h, c.entity) ? "mdi:lock-open-variant" : c.entity ? iconOf(h, c.entity) : area?.icon ?? "mdi:home");
-    const name = c.name ?? (c.entity ? (this.room ? this.shortName(c.entity) : H.label(h, c.entity)) : area?.name ?? c.area), bs = H.badges(h, c, this.e.r, { window: t("Fenster offen"), motion: t("Bewegung erkannt") }).slice(0, 2), grad = f && (f.id === "white" || f.id === "hue") && size !== "half";
+    const name = c.name ?? (c.entity ? (this.room ? this.shortName(c.entity) : H.label(h, c.entity)) : area?.name ?? c.area), bs = H.badges(h, c, this.e.r, { window: t("Fenster offen"), motion: t("Bewegung erkannt"), locked: `${t("Melder gesperrt")} ${this.until()}`.trim() }).slice(0, 2), grad = f && (f.id === "white" || f.id === "hue") && size !== "half";
     const spin = c.entity && H.dom(c.entity) === "fan" && H.isOn(h, c.entity) && settings.anim === "full";
     const sym = html`<button class="sym ${idle && !named(ic.color) ? "idle" : ""} ${this.cls("icon")} ${spin ? "spin" : ""}" data-z="sym" data-part="icon" aria-label="${name}${bs.length ? ", " + bs.map((b) => b.n).join(", ") : ""}">${H.attr(h, c.entity).entity_picture && !ic.icon ? html`<img alt="" src=${H.attr(h, c.entity).entity_picture}>` : html`<ha-icon .icon=${icon}></ha-icon>`}</button>
       ${bs.map((b, i) => html`<span class="badge b${i} ${this.cls("badge")}" data-z="sym" data-part="badge" title=${b.n} style="--k:${named(b.c)}"><ha-icon .icon=${b.icon}></ha-icon></span>`)}`;
@@ -361,13 +394,13 @@ export class RondoCard extends LitElement {
     const open = this.expanded ?? (size === "large" || (this._open && size === "row"));
     if (open) this.seen = true;
     const line = this.line(f), i = f && size !== "half" ? this.fns.push(f) - 1 : -1;
-    return html`<div class="t ${open ? "open" : ""} ${grad ? "ongrad" : ""}" style="--c:${col}" @pointerdown=${ev.p} @click=${ev.c} @keydown=${ev.k} @contextmenu=${this.noMenu}>
+    return html`<div class="t ${!this.edit && !this.room && isBeside(c) ? "cur" : ""} ${open ? "open" : ""} ${grad ? "ongrad" : ""}" style="--c:${col}" @pointerdown=${ev.p} @click=${ev.c} @keydown=${ev.k} @contextmenu=${this.noMenu}>
       <div class="r ${f && i >= 0 ? "can" : ""}">${f && i >= 0 ? html`<div class="bgs ${this.cls("slider")}" data-part="slider">${this.fill(f)}</div>` : nothing}
         ${sym}<button class="tx ${this._tight ? "tight" : ""} ${this.cls("name")}" data-z="tile" data-part="name" aria-expanded=${size === "row" && this.e.footer.length ? open : nothing}><b>${name}</b>${line ? html`<span>${line}</span>` : nothing}</button>
         ${i >= 0 ? html`<div class="a11y" data-fs=${i} role="slider" tabindex=${this.edit ? -1 : 0} aria-label="${name}: ${t(LABEL[f!.id])}" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${Math.round(this.pct(f!))} aria-valuetext=${this.text(f!)}></div>` : nothing}
         ${size !== "half" && this.e.buttons.length ? html`<div class="kn">${this.e.buttons.map((b, j) => this.button(b, j))}</div>` : nothing}
-        ${this._ask ? html`<div class="ask" role="alertdialog" aria-label=${this._ask.n}><span class="sym" style="--c:var(--re)"><ha-icon icon="mdi:alert"></ha-icon></span><div class="tx"><b>${this._ask.n}</b><span>${t("Wirklich auslösen?")}</span></div><div class="kn"><button class="b" aria-label=${t("Abbrechen")} @click=${(e: Event) => { e.stopPropagation(); this._ask = undefined; }}><ha-icon icon="mdi:close"></ha-icon></button><button class="b on yes" style="--k:var(--re)" aria-label=${t("Bestätigen")} @click=${(e: Event) => { e.stopPropagation(); const a = this._ask; this._ask = undefined; this.haptic("medium"); a?.run(); }}><ha-icon icon="mdi:check"></ha-icon></button></div></div>` : nothing}</div>
-      ${size === "row" || size === "large" || this.edit ? html`<div class="more" ?inert=${!open}><div><div class="in">${this.seen ? this.e.footer.map((b, j) => { const x = this.foot(b); return x === nothing && !this.edit ? nothing : html`<div class="fi ${this.cls("footer", j)}" data-part="footer" data-i=${j}>${x === nothing ? html`<div class="s flat"><span>${target(h, c, this.e.r, this.e.o, expand("footer", b).entity).name}</span></div>` : x}</div>`; }) : nothing}</div></div></div>` : nothing}</div>`;
+        ${this._ask ? html`<div class="ask" role="alertdialog" aria-label=${this._ask.n}><span class="sym" style="--c:var(--re)"><ha-icon icon="mdi:alert"></ha-icon></span><div class="tx"><b>${this._ask.n}</b><span>${t(this._ask.q)}</span></div><div class="kn"><button class="b" aria-label=${t("Abbrechen")} @click=${(e: Event) => { e.stopPropagation(); this._ask = undefined; }}><ha-icon icon="mdi:close"></ha-icon></button><button class="b on yes" style="--k:var(--re)" aria-label=${t("Bestätigen")} @click=${(e: Event) => { e.stopPropagation(); const a = this._ask; this._ask = undefined; this.haptic("medium"); a?.run(); }}><ha-icon icon="mdi:check"></ha-icon></button></div></div>` : nothing}</div>
+      ${size === "row" || size === "large" || this.edit ? html`<div class="more" ?inert=${!open}><div><div class="in">${this.seen ? this.e.footer.map((b, j) => { const x = this.foot(b); return x === nothing && !this.edit ? nothing : html`<div class="fi ${this.cls("footer", j)}" data-part="footer" data-i=${j}>${x === nothing ? html`<div class="s flat"><span>${target(h, c, this.e.r, this.e.o, expand("footer", b).entity ?? "").name}</span></div>` : x}</div>`; }) : nothing}</div></div></div>` : nothing}</div>`;
   }
   private noMenu = (e: Event) => e.preventDefault();
   static styles = [colors, looks, css`
@@ -385,13 +418,13 @@ export class RondoCard extends LitElement {
     .mini{width:56px;height:56px;display:grid;place-items:center;border-radius:var(--r);background:var(--card);box-shadow:inset 0 0 0 1px var(--edge);position:relative}.mini .badge{left:36px}
     .tx{flex:1 1 0;min-width:0;line-height:1.28;align-self:stretch;display:flex;flex-direction:column;justify-content:center;cursor:inherit}.tx b,.tx span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .tx b{font-weight:600;font-size:15px}.tx span{font-size:12.5px;color:color-mix(in srgb,var(--ink) 90%,transparent)}
-    .tx.tight b{white-space:normal;max-height:2.6em;font-size:14px;overflow-wrap:anywhere;hyphens:auto}.tx.tight span{display:none}
+    .tx.tight b{white-space:normal;max-height:2.3em;line-height:1.12;font-size:13.5px;overflow-wrap:anywhere;hyphens:auto}.tx.tight span{font-size:11.5px;line-height:1.25}
     .ongrad .r .tx b,.ongrad .r .tx span{color:#15161a}.ongrad .r>.sym{background:rgba(0,0,0,.2);color:#15161a}.ongrad .kn .b:not(.on){background:rgba(18,19,23,.84);color:#fff}
     .a11y{position:absolute!important;inset:3px;border-radius:var(--r);pointer-events:none}
     .kn{display:flex;gap:4px;flex:none}
     .b{height:42px;min-width:42px;border-radius:min(21px,var(--r));background:var(--btn);display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:0 7px;font-weight:640;font-size:13px;flex:none;white-space:nowrap;transition:background .25s,color .25s,transform .12s,opacity .2s;--mdc-icon-size:20px}
     .b.on{background:var(--k);color:#0a0b0d}.gone{color:var(--mut);opacity:.6}.press,.b:active{transform:scale(.93)}.tx.press{transform:none}
-    .dim{opacity:.26}
+    .dim{opacity:.26}:host([part]){container-type:normal}.t.cur::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 2px var(--bl);pointer-events:none}.lab .lk{color:var(--re)}:host([look=glass]) .lab .lk{color:#ffc2bc}:host([look=light]) .lab .lk,:host([look=glass-light]) .lab .lk{color:#a3231a}
     .more{display:grid;grid-template-rows:0fr;transition:grid-template-rows .32s cubic-bezier(.2,.8,.2,1)}.open .more{grid-template-rows:1fr}.more>div{overflow:hidden;min-height:0;visibility:hidden;transition:visibility .32s}.open .more>div{visibility:visible}
     .in{padding:8px 10px 14px;display:grid;gap:9px}.in:empty{padding:0}.fi{display:grid;gap:9px;transition:opacity .2s}
     .s{position:relative;height:42px;min-width:0;border-radius:min(21px,var(--r));overflow:hidden;background:var(--trk);display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 15px;font-size:13.5px;font-weight:580;width:100%;cursor:ew-resize}.s>span,.s>b{position:relative;white-space:nowrap}.s>span{overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:9px;--mdc-icon-size:19px}.s b{font-weight:660;font-variant-numeric:tabular-nums}

@@ -1,4 +1,4 @@
-import { expand, list, type Obj } from "./config.ts";
+import { expand, list, live, type Obj } from "./config.ts";
 export type Hass = any;
 export const dom = (id = "") => id.split(".")[0];
 export const attr = (h: Hass, id?: string): Obj => h.states[id!]?.attributes || {};
@@ -46,17 +46,38 @@ export function cloudTwins(h: Hass, ids: string[]): Set<string> {
 }
 /** Schalter, der einen Bewegungsmelder sperrt. Erkannt am Namen, weil es dafür keine Geräteklasse gibt. */
 export const isGuard = (h: Hass, id: string) => ["switch", "input_boolean"].includes(dom(id)) && /sperre\b|sperren\b|gesperrt|(motion|presence|occupancy|detector)[ _-]?(lock|inhibit|block)/i.test(label(h, id) + " " + id.replace(/_/g, " ")) && !/kinder|child|t[uü]r|door/i.test(label(h, id) + id) && !gadget(h, id);
+/** Gesperrt heißt: Schalter an, Automation aus, oder umgekehrt eingestellt. */
+export const locked = (h: Hass, id: string, inv = false) => h.states[id]?.state === (dom(id) === "automation" || inv ? "off" : "on");
+export const guarded = (h: Hass, r: Room) => r.guards.some((id) => locked(h, id, r.inv));
+/** Ende der Sperre. Ohne Angabe gilt sie, bis sie jemand aufhebt. */
+export function lockEnd(h: Hass, ids: string[], inv = false): Date | undefined {
+  const on = ids.filter((id) => locked(h, id, inv)), t = on.map((id) => (h.demo ? h.locks : live.locks)[id]?.until);
+  return on.length && t.every(Boolean) ? new Date(Math.max(...t.map((x) => +new Date(x!)))) : undefined;
+}
+/** Stufen des Reglers in Minuten, die letzte heißt dauerhaft. */
+export const STEPS = [0, 15, 30, 60, 120, 180, 240, 360, 480, 720, 1440, -1];
+export function setLock(h: Hass, ids: string[], inv: boolean, end: { minutes?: number; until?: string } | false) {
+  if (!ids.length) return;
+  const e = { entity_id: ids, ...(inv ? { invert: true } : {}) };
+  if (live.server || h.demo) return h.callService("rondo", end ? "lock" : "unlock", end ? { ...e, ...(end.until ? { until: end.until } : end.minutes && end.minutes > 0 ? { duration: end.minutes * 60 } : {}) } : e);
+  // Ohne Integration gibt es nur gesperrt und frei
+  for (const id of ids) h.callService("homeassistant", (dom(id) === "automation" || inv) === !!end ? "turn_off" : "turn_on", { entity_id: id });
+}
+/** Nachlauf und Schwellen am selben Gerät wie der Melder. */
+export const tuning = (h: Hass, ids: string[]) => { const dev = new Set(ids.map((id) => h.entities?.[id]?.device_id).filter(Boolean)); return Object.keys(h.entities ?? {}).filter((id) => ["number", "select"].includes(dom(id)) && dev.has(h.entities[id].device_id) && !h.entities[id].hidden && !dead(h, id) && /nachlauf|timeout|hold|delay|cooldown|clear|lux|hell|illumin|bright|schwelle|threshold|sensi|empfind|dauer|duration/i.test(id + label(h, id))); };
+/** Eingeschaltete Steckdose: Ausschalten kann etwas unterbrechen, das gerade läuft. */
+export const outletOn = (h: Hass, ids: string[]) => ids.some((id) => dom(id) === "switch" && h.states[id]?.state === "on" && !isGuard(h, id) && (dc(h, id) === "outlet" || /steckdose|outlet|socket|\bplug/i.test(label(h, id) + " " + id.replace(/_/g, " ")) || !!powerOf(h, id)));
 /** Leistung am selben Gerät, etwa bei einer Messsteckdose. */
 export const powerOf = (h: Hass, id: string): string | undefined => { const d = devOf(h, id), l = d ? Object.keys(h.entities).filter((e) => h.entities[e].device_id === d && dom(e) === "sensor" && dc(h, e) === "power" && !h.entities[e].entity_category && !h.entities[e].hidden && !dead(h, e)) : []; return l.find((e) => h.entities[e].platform === h.entities[id]?.platform) ?? l[0]; };
 const hasCamera = (h: Hass, id: string) => {
   const dev = h.entities?.[id]?.device_id;
   return !!dev && Object.values<any>(h.entities).some((e) => e.device_id === dev && dom(e.entity_id) === "camera");
 };
-export interface Room { all: string[]; lights: string[]; covers: string[]; climate?: string; temp?: string; temps: string[]; hum?: string; co2?: string; fans: string[]; guards: string[]; motion: string[]; windows: string[] }
+export interface Room { all: string[]; lights: string[]; covers: string[]; climate?: string; temp?: string; temps: string[]; hum?: string; co2?: string; fans: string[]; guards: string[]; inv: boolean; motion: string[]; windows: string[] }
 const cache = new WeakMap<object, Map<string, Room>>();
 /** Was es in diesem Raum oder an diesem Gerät gibt. Nichts davon wird vorausgesetzt. */
 export function discover(h: Hass, c: Obj): Room {
-  const key = JSON.stringify([c.area, c.entity, c.lights, c.climate, c.extra, c.hide, Object.keys(h.states).length]), at = h.entities ?? h.states;
+  const key = JSON.stringify([c.area, c.entity, c.lights, c.climate, c.extra, c.hide, c.guard, c.guard_on, Object.keys(h.states).length]), at = h.entities ?? h.states;
   let m = cache.get(at); if (!m) cache.set(at, (m = new Map()));
   const hit = m.get(key); if (hit) return hit;
   let all: string[];
@@ -80,7 +101,7 @@ export function discover(h: Hass, c: Obj): Room {
   // Tür von Backofen oder Spülmaschine ist kein Fenster. Tablets und Türklingeln melden nur Bewegung, wenn es keinen echten Melder gibt.
   const moves = by("binary_sensor").filter((id) => isMotion(h, id) && !hasCamera(h, id)), real = moves.filter((id) => !gadget(h, id));
   const val = (k: string) => { const s = by("sensor").filter((id) => dc(h, id) === k && !dead(h, id)), o = s.filter((id) => !gadget(h, id)), p = o.length ? o : s, n = p.filter((id) => an && norm(label(h, id)).includes(an)); return p.length === 1 ? p[0] : n[0] ?? o[0]; };
-  const r = { all, hum: h.areas?.[c.area]?.humidity_entity_id && !dead(h, h.areas[c.area].humidity_entity_id) ? h.areas[c.area].humidity_entity_id : val("humidity"), co2: val("carbon_dioxide"), fans: c.entity ? by("fan") : by("fan").filter((id) => !by("climate").some((k) => sameDev(h, k, id))), guards: all.filter((id) => isGuard(h, id)), lights, covers, climate, temp, temps, motion: c.entity || !real.length ? moves : real, windows: by("binary_sensor").filter((id) => isWindow(h, id) && (c.entity || dc(h, id) === "window" || !gadget(h, id))) };
+  const r = { all, hum: h.areas?.[c.area]?.humidity_entity_id && !dead(h, h.areas[c.area].humidity_entity_id) ? h.areas[c.area].humidity_entity_id : val("humidity"), co2: val("carbon_dioxide"), fans: c.entity ? by("fan") : by("fan").filter((id) => !by("climate").some((k) => sameDev(h, k, id))), guards: (c.guard ? list(c.guard)!.filter((id) => id !== "none" && h.states[id]) : all.filter((id) => isGuard(h, id))), inv: c.guard_on === "off", lights, covers, climate, temp, temps, motion: c.entity || !real.length ? moves : real, windows: by("binary_sensor").filter((id) => isWindow(h, id) && (c.entity || dc(h, id) === "window" || !gadget(h, id))) };
   // Zustände wie „nicht erreichbar“ können sich ändern, deshalb nur kurz merken
   m.set(key, r); setTimeout(() => m!.delete(key), 5000);
   return r;
@@ -126,8 +147,8 @@ export function contents(h: Hass, r: Room, shown = true): Content {
 }
 
 // ---------- Funktionen, die ein Regler steuern kann ----------
-export type FnId = "bri" | "white" | "hue" | "pos" | "tilt" | "temp" | "hum" | "fan" | "vol";
-export interface Fn { id: FnId; ids: string[] }
+export type FnId = "bri" | "white" | "hue" | "pos" | "tilt" | "temp" | "hum" | "fan" | "vol" | "lock" | "num";
+export interface Fn { id: FnId; ids: string[]; inv?: boolean }
 export interface Opt { cover: "closed" | "open"; angle: "deg" | "pct"; angle0: number; angle100: number; shade?: string; lightColor: boolean }
 const RGB = ["hs", "rgb", "rgbw", "rgbww", "xy"];
 const modes = (h: Hass, id: string): string[] => attr(h, id).supported_color_modes || [];
@@ -144,6 +165,7 @@ export function fnsOf(h: Hass, ids: string[], o?: Opt): Fn[] {
     case "humidifier": return pick("hum", () => true);
     case "fan": return pick("fan", (e) => feat(h, e, 1));
     case "media_player": return pick("vol", (e) => feat(h, e, 4));
+    case "number": case "input_number": return pick("num", () => true);
   }
   return [];
 }
@@ -175,6 +197,8 @@ export const range = (h: Hass, f: Fn): [number, number, number] => {
   if (f.id === "white") return [Math.min(...f.ids.map((i) => attr(h, i).min_color_temp_kelvin ?? 2200)), Math.max(...f.ids.map((i) => attr(h, i).max_color_temp_kelvin ?? 6500)), 50];
   if (f.id === "temp") return [a.min_temp ?? 7, a.max_temp ?? 35, a.target_temp_step ?? (h.config?.unit_system?.temperature === "°F" ? 1 : 0.5)];
   if (f.id === "hum") return [a.min_humidity ?? 0, a.max_humidity ?? 100, a.target_humidity_step ?? 1];
+  if (f.id === "lock") return [0, STEPS.length - 1, 1];
+  if (f.id === "num") return [a.min ?? 0, a.max ?? 100, a.step ?? 1];
   if (f.id === "fan") return [0, 100, a.percentage_step ?? 1];
   return [0, f.id === "hue" ? 360 : 100, 1];
 };
@@ -191,6 +215,12 @@ export function raw(h: Hass, f: Fn): number {
     case "hum": return A("humidity");
     case "fan": return on.length ? A("percentage", on) : 0;
     case "vol": return Math.round(A("volume_level") * 100);
+    case "num": return parseFloat(h.states[f.ids[0]]?.state);
+    case "lock": {
+      if (!f.ids.some((id) => locked(h, id, f.inv))) return 0;
+      const end = lockEnd(h, f.ids, f.inv); if (!end) return STEPS.length - 1;
+      const m = (+end - Date.now()) / 60000, i = STEPS.findIndex((x) => x >= m - 0.5); return i < 1 ? (i < 0 ? STEPS.length - 2 : 1) : i;
+    }
   }
 }
 export const toPct = (h: Hass, f: Fn, v: number, o: Opt) => {
@@ -207,6 +237,8 @@ export const angle = (v: number, o: Opt) => Math.round(o.angle0 + (v / 100) * (o
 export function write(h: Hass, f: Fn, v: number) {
   const e = { entity_id: f.ids }, a = attr(h, f.ids[0]);
   switch (f.id) {
+    case "lock": return setLock(h, f.ids, !!f.inv, v < 1 ? false : { minutes: STEPS[Math.round(v)] });
+    case "num": return h.callService(dom(f.ids[0]), "set_value", { ...e, value: v });
     case "bri": {
       // Ist schon etwas an, ändert der Sammelregler nur die eingeschalteten Lampen
       const on = f.ids.filter((id) => h.states[id]?.state === "on");
@@ -243,9 +275,10 @@ export const canStop = (h: Hass, ids: string[]) => ids.some((id) => feat(h, id, 
 export interface Badge { icon: string; c: string; n: string }
 /** Bewegung und offene Fenster erscheinen nur, wenn es solche Melder gibt und sie gerade etwas melden. */
 export function badges(h: Hass, c: Obj, r: Room, names: Record<string, string>): Badge[] {
-  const items = list(c.badge) ?? (c.kind === "section" ? [] : ["window", "motion"]), out: Badge[] = [];
+  const items = list(c.badge) ?? (c.kind || c.entity ? [] : ["window", "motion"]), out: Badge[] = [];
   for (const raw of items) {
     const b = expand("badge", raw), word = b.entity === "window" || b.entity === "motion";
+    if (b.entity === "motion" && guarded(h, r)) { out.push({ icon: "mdi:motion-sensor-off", c: "red", n: names.locked ?? "" }); continue; }
     const ids: string[] = b.entity === "window" ? r.windows : b.entity === "motion" ? r.motion : [b.entity];
     const hit = ids.filter((id) => (b.state === "auto" ? isOn(h, id) && !dead(h, id) : h.states[id]?.state === b.state));
     if (!hit.length) continue;

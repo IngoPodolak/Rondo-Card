@@ -16,12 +16,19 @@ Runde Kacheln für Home Assistant. Eine Kachel je Raum oder Gerät, eingerichtet
 - **Klima** mit Betriebsart, Lüfter, Lamellen, Eco und Display. Ist die [Home Connect Card](https://github.com/IngoPodolak/home-connect-card) installiert, öffnet sich ihre Ansicht für Klima und Hausgeräte.
 - **Badges** am Symbol zeigen offene Fenster und Bewegung, nur wo es einen Melder gibt.
 - **Schlösser, Garagentore und Tore fragen immer nach.** Wischen bewegt sie nie.
+- **Vor dem Ausschalten von Steckdosen** fragt Rondo ebenfalls. Das lässt sich abstellen.
+- **Bewegungsmelder sperren** für 30 Minuten, 2 Stunden, bis morgen oder dauerhaft, über einen Schalter, einen Helfer oder eine Automation.
+- **Navigationsleiste, Knopfreihe und freie Fenster.** Ein freies Fenster nimmt jede Karte auf und öffnet sich auf Wunsch von selbst, etwa bei der Türklingel. Jede andere Karte öffnet es über die Navigation nach `#kurzname`.
+- **Raum neben der Liste** für Tablet und Desktop. Ist der Bildschirm zu schmal, öffnet sich der Raum als Pop-up.
+- **Demohaus:** erfundene Räume und Geräte zum Ausprobieren. Sie leben nur im Browser und schalten nichts.
 - **Stile:** Standard, OLED und Milchglas, jeweils für dunkles und helles Design.
 - Deutsch und Englisch.
 
 ## Editor
 
 Tippe auf ein Teil der Kachel, dann erscheinen nur dessen Einstellungen. Knöpfe und Regler lassen sich durch Ziehen sortieren, zwischen Kachel und ausgeklapptem Bereich verschieben oder in den Papierkorb legen. Mit der Tastatur geht es auch: Alt + Pfeiltasten sortiert, Entf entfernt.
+
+![Raum neben der Liste](docs/panel.png)
 
 ![Editor](docs/editor.png)
 
@@ -30,9 +37,23 @@ Tippe auf ein Teil der Kachel, dann erscheinen nur dessen Einstellungen. Knöpfe
 Benötigt Home Assistant 2026.11 oder neuer.
 
 1. Marketplace (HACS) öffnen, oben rechts das Menü, dann **Benutzerdefinierte Repositories**.
-2. `https://github.com/IngoPodolak/rondo-card` eintragen, Typ **Dashboard**.
-3. **Rondo** installieren und den Browser neu laden.
-4. Dashboard bearbeiten, Karte hinzufügen, **Rondo** wählen.
+2. `https://github.com/IngoPodolak/rondo-card` eintragen, Typ **Integration**.
+3. **Rondo** installieren und Home Assistant neu starten.
+4. **Einstellungen → Geräte & Dienste → Integration hinzufügen → Rondo**. Du musst nichts eintragen, die Karte ist danach dabei.
+5. Dashboard bearbeiten, Karte hinzufügen, **Rondo** wählen.
+
+Nur die Karte gibt es mit dem Typ **Dashboard**, ohne Neustart. Dann fehlen Räume, die auf allen Dashboards gleich sind, und Sperren mit Ende. Bitte nicht beides zugleich installieren.
+
+## Aktionen
+
+`rondo.lock` und `rondo.unlock` sperren einen Bewegungsmelder und geben ihn frei, auch aus Automationen. Das Ende merkt sich Home Assistant, es übersteht einen Neustart.
+
+```yaml
+action: rondo.lock
+data:
+  entity_id: switch.kitchen_motion_lock
+  duration: "02:00:00"
+```
 
 ## YAML
 

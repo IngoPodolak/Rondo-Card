@@ -1,0 +1,22 @@
+lock:
+  fields:
+    entity_id:
+      required: true
+      selector: {entity: {multiple: true, filter: [{domain: switch}, {domain: input_boolean}, {domain: automation}]}}
+    duration:
+      example: "02:00:00"
+      selector: {duration: {}}
+    until:
+      example: "06:00:00"
+      selector: {time: {}}
+    invert:
+      default: false
+      selector: {boolean: {}}
+unlock:
+  fields:
+    entity_id:
+      required: true
+      selector: {entity: {multiple: true, filter: [{domain: switch}, {domain: input_boolean}, {domain: automation}]}}
+    invert:
+      default: false
+      selector: {boolean: {}}

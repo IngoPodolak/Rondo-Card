@@ -1,0 +1,88 @@
+// Demohaus: erfundene Räume und Geräte, die nur in diesem Browser leben. Home Assistant erfährt davon nichts.
+import type { Obj } from "./config.ts";
+import type { Hass } from "./ha.ts";
+import { settings } from "./settings.ts";
+import { t } from "./i18n.ts";
+
+const E = (area: string, s: string, a: Obj = {}, device?: string) => ({ area, s, a, device });
+const build = (): Record<string, ReturnType<typeof E>> => {
+  const lamp = (n: string, on: boolean, k: number, b: number, color = false) => ({ friendly_name: n, supported_color_modes: color ? ["color_temp", "hs"] : ["color_temp"], color_mode: on ? "color_temp" : undefined, brightness: on ? b : undefined, color_temp_kelvin: on ? k : undefined, min_color_temp_kelvin: 2200, max_color_temp_kelvin: 6500 });
+  const sens = (n: string, dc: string, u: string) => ({ friendly_name: n, device_class: dc, unit_of_measurement: u }), bin = (n: string, dc: string) => ({ friendly_name: n, device_class: dc });
+  return {
+    "light.demo_sofa": E("demo_living", "on", lamp(t("Sofa"), true, 2700, 160, true)), "light.demo_table": E("demo_living", "off", lamp(t("Esstisch"), false, 3000, 200)),
+    "cover.demo_blind": E("demo_living", "open", { friendly_name: t("Jalousie"), device_class: "blind", supported_features: 255, current_position: 60, current_tilt_position: 50 }),
+    "climate.demo_heating": E("demo_living", "heat", { friendly_name: t("Heizung"), hvac_modes: ["off", "heat", "auto"], hvac_action: "heating", current_temperature: 21.4, temperature: 22, min_temp: 7, max_temp: 30, target_temp_step: 0.5, supported_features: 385 }),
+    "sensor.demo_living_t": E("demo_living", "21.4", sens(t("Temperatur"), "temperature", "°C")), "sensor.demo_living_h": E("demo_living", "45", sens(t("Luftfeuchte"), "humidity", "%")),
+    "binary_sensor.demo_living_m": E("demo_living", "on", bin(t("Bewegungsmelder"), "motion"), "m1"), "number.demo_hold": E("demo_living", "120", { friendly_name: t("Nachlauf"), min: 10, max: 600, step: 10, unit_of_measurement: "s" }, "m1"),
+    "switch.demo_living_guard": E("demo_living", "off", { friendly_name: t("Melder Sperre"), demo_guard: true }), "media_player.demo_speaker": E("demo_living", "playing", { friendly_name: t("Lautsprecher"), volume_level: 0.35, supported_features: 16389 }),
+    "fan.demo_fan": E("demo_living", "off", { friendly_name: t("Ventilator"), percentage: 0, percentage_step: 16.7, supported_features: 49 }), "scene.demo_evening": E("demo_living", "", { friendly_name: t("Abend"), icon: "mdi:weather-night" }), "scene.demo_reading": E("demo_living", "", { friendly_name: t("Lesen"), icon: "mdi:book-open-variant" }),
+    "light.demo_kitchen": E("demo_kitchen", "on", lamp(t("Decke"), true, 3200, 115)), "cover.demo_shutter": E("demo_kitchen", "open", { friendly_name: t("Rollladen"), device_class: "shutter", supported_features: 15, current_position: 100 }),
+    "sensor.demo_kitchen_t": E("demo_kitchen", "22.1", sens(t("Temperatur"), "temperature", "°C")), "sensor.demo_kitchen_h": E("demo_kitchen", "51", sens(t("Luftfeuchte"), "humidity", "%")), "binary_sensor.demo_kitchen_w": E("demo_kitchen", "on", bin(t("Fenster"), "window")),
+    "switch.demo_kettle": E("demo_kitchen", "on", { friendly_name: t("Steckdose Theke"), device_class: "outlet" }, "p1"), "sensor.demo_kettle_p": E("demo_kitchen", "240", sens(t("Steckdose Theke"), "power", "W"), "p1"),
+    "light.demo_bath": E("demo_bath", "off", { friendly_name: t("Decke"), supported_color_modes: ["onoff"] }), "sensor.demo_bath_t": E("demo_bath", "23.4", sens(t("Temperatur"), "temperature", "°C")), "sensor.demo_bath_h": E("demo_bath", "62", sens(t("Luftfeuchte"), "humidity", "%")),
+    "light.demo_hall": E("demo_hall", "off", lamp(t("Decke"), false, 2700, 120)), "lock.demo_door": E("demo_hall", "locked", { friendly_name: t("Haustür") }), "binary_sensor.demo_hall_m": E("demo_hall", "off", bin(t("Bewegungsmelder"), "motion")), "switch.demo_hall_guard": E("demo_hall", "off", { friendly_name: t("Melder Sperre"), demo_guard: true }),
+    "cover.demo_garage": E("demo_garage", "closed", { friendly_name: t("Garagentor"), device_class: "garage", supported_features: 15, current_position: 0 }),
+    "climate.demo_ac": E("", "cool", { friendly_name: t("Klimaanlage"), hvac_modes: ["off", "cool", "heat", "dry", "fan_only", "auto"], hvac_action: "cooling", current_temperature: 24.5, temperature: 22, min_temp: 16, max_temp: 30, target_temp_step: 0.5, fan_mode: "auto", fan_modes: ["auto", "low", "medium", "high"], swing_mode: "off", swing_modes: ["off", "on"], preset_mode: "none", preset_modes: ["none", "eco"], supported_features: 441 }),
+  };
+};
+export const DEMO_AREAS: Record<string, [string, string]> = { demo_living: ["Wohnzimmer", "mdi:sofa"], demo_kitchen: ["Küche", "mdi:stove"], demo_bath: ["Bad", "mdi:bathtub"], demo_hall: ["Flur", "mdi:door"], demo_garage: ["Garage", "mdi:garage"] };
+
+class Demo {
+  private real: any; private h: any; private states: Obj = {}; private entities: Obj = {}; private areas: Obj = {}; private devices: Obj = {}; private locks: Obj = {};
+  private move = new Map<string, any>(); private timers = new Map<string, any>(); private lang = "";
+  /** Sprache, Design und Formatierung kommen vom echten Home Assistant, Geräte und Aktionen nicht. */
+  hass(real: Hass): Hass {
+    const l = real?.locale?.language ?? "de";
+    if (l !== this.lang) {
+      this.lang = l;
+      for (const [id, e] of Object.entries(build())) {
+        const now = new Date().toISOString(), old = this.states[id];
+        this.states[id] = { entity_id: id, state: old?.state ?? e.s, attributes: { ...e.a, ...(old?.attributes ?? {}), friendly_name: e.a.friendly_name }, last_changed: now, last_updated: now, context: { id: "demo" } };
+        this.entities[id] = { entity_id: id, area_id: e.area || undefined, device_id: e.device, platform: "demo" }; if (e.device) this.devices[e.device] = { id: e.device, name: e.a.friendly_name };
+      }
+      for (const [id, [n, icon]] of Object.entries(DEMO_AREAS)) this.areas[id] = { area_id: id, name: t(n), icon };
+      this.h = undefined;
+    }
+    if (!this.h || this.real !== real) { this.real = real; this.h = { demo: true, states: this.states, entities: this.entities, devices: this.devices, areas: this.areas, floors: {}, locks: this.locks, locale: real.locale, language: real.language, config: real.config, themes: real.themes, user: real.user, localize: real.localize, formatEntityState: real.formatEntityState, formatEntityAttributeValue: real.formatEntityAttributeValue, callService: (d: string, s: string, x: Obj) => this.call(d, s, x), callWS: () => Promise.reject(new Error("demo")) }; }
+    return this.h;
+  }
+  private put(id: string, state?: string, a: Obj = {}) { const s = this.states[id]; if (!s) return; this.states = { ...this.states, [id]: { ...s, state: state ?? s.state, attributes: { ...s.attributes, ...a }, last_changed: new Date().toISOString() } }; this.h = undefined; }
+  private done() { settings.ping(); }
+  private drive(id: string, to: number) {
+    clearInterval(this.move.get(id)); const tick = () => {
+      const p = this.states[id].attributes.current_position, n = Math.abs(to - p) <= 4 ? to : p + Math.sign(to - p) * 4;
+      this.put(id, n === to ? (to ? "open" : "closed") : to > p ? "opening" : "closing", { current_position: n }); if (n === to) { clearInterval(this.move.get(id)); this.move.delete(id); } this.done();
+    };
+    this.move.set(id, setInterval(tick, 180)); tick();
+  }
+  private heat(id: string) { const a = this.states[id].attributes, m = this.states[id].state, d = a.temperature - a.current_temperature; this.put(id, undefined, { hvac_action: m === "off" ? "off" : m === "dry" ? "drying" : m === "fan_only" ? "fan" : d > 0 && m !== "cool" ? "heating" : d < 0 && m !== "heat" ? "cooling" : "idle" }); }
+  private async call(d: string, s: string, x: Obj = {}) {
+    const ids = ([] as string[]).concat(x.entity_id ?? []);
+    for (const id of ids) {
+      const st = this.states[id], a = st?.attributes; if (!st) continue; const k = id.split(".")[0], on = st.state === "on";
+      if (d === "rondo") {
+        const lock = s === "lock"; clearTimeout(this.timers.get(id)); this.timers.delete(id); const L = { ...this.locks }; delete L[id];
+        if (lock && (x.duration || x.until)) { const e = new Date(); if (x.duration) e.setSeconds(e.getSeconds() + x.duration); else { if (e.getHours() >= 6) e.setDate(e.getDate() + 1); e.setHours(6, 0, 0, 0); } L[id] = { until: e.toISOString() }; this.timers.set(id, setTimeout(() => this.call("rondo", "unlock", { entity_id: id }), +e - Date.now())); }
+        this.locks = L; this.put(id, lock ? "on" : "off");
+      } else if (k === "light") {
+        const n = s === "turn_on" || (s === "toggle" && !on); if (!n) { this.put(id, "off", { brightness: undefined, color_mode: undefined, color_temp_kelvin: undefined, hs_color: undefined, rgb_color: undefined }); continue; }
+        const hs = x.hs_color, rgb = hs && [0, 8, 4].map((q) => { const z = (q + hs[0] / 30) % 12, sa = hs[1] / 100; return Math.round(255 * (1 - sa / 2 - (sa / 2) * Math.max(-1, Math.min(z - 3, 9 - z, 1)))); });
+        this.put(id, "on", { brightness: x.brightness_pct ? Math.round(x.brightness_pct * 2.55) : a.brightness ?? 180, ...(hs ? { color_mode: "hs", hs_color: hs, rgb_color: rgb, color_temp_kelvin: undefined } : x.color_temp_kelvin || !on ? { color_mode: a.supported_color_modes.includes("color_temp") ? "color_temp" : "onoff", color_temp_kelvin: a.supported_color_modes.includes("color_temp") ? x.color_temp_kelvin ?? 2700 : undefined, hs_color: undefined, rgb_color: undefined } : {}) });
+      } else if (k === "cover") {
+        if (s === "open_cover") this.drive(id, 100); else if (s === "close_cover") this.drive(id, 0); else if (s === "set_cover_position") this.drive(id, x.position);
+        else if (s === "stop_cover") { clearInterval(this.move.get(id)); this.move.delete(id); this.put(id, a.current_position ? "open" : "closed"); }
+        else if (/tilt/.test(s)) this.put(id, undefined, { current_tilt_position: s === "open_cover_tilt" ? 100 : s === "close_cover_tilt" ? 0 : x.tilt_position ?? a.current_tilt_position });
+      } else if (k === "climate") {
+        if (s === "set_temperature") this.put(id, undefined, { temperature: x.temperature }); else if (s === "set_hvac_mode") this.put(id, x.hvac_mode); else if (s === "turn_off") this.put(id, "off"); else if (s === "turn_on") this.put(id, a.hvac_modes[1]); else this.put(id, undefined, Object.fromEntries(Object.entries(x).filter(([q]) => q !== "entity_id")));
+        this.heat(id);
+      } else if (k === "lock") this.put(id, s === "lock" ? "locked" : "unlocked");
+      else if (k === "media_player") this.put(id, s === "volume_set" ? undefined : st.state === "playing" ? "paused" : "playing", s === "volume_set" ? { volume_level: x.volume_level } : {});
+      else if (k === "fan") { const p = s === "set_percentage" ? x.percentage : s === "turn_off" || (s === "toggle" && on) ? 0 : 50; this.put(id, p ? "on" : "off", { percentage: p }); }
+      else if (k === "number") this.put(id, String(x.value));
+      else if (k === "scene") { const e = id.endsWith("evening"); await this.call("light", "turn_on", { entity_id: "light.demo_sofa", brightness_pct: e ? 30 : 85, color_temp_kelvin: e ? 2200 : 3500 }); await this.call("light", e ? "turn_off" : "turn_on", { entity_id: "light.demo_table" }); }
+      else if (k === "switch") { this.put(id, s === "turn_on" || (s === "toggle" && !on) ? "on" : "off"); if (id === "switch.demo_kettle") this.put("sensor.demo_kettle_p", this.states[id].state === "on" ? "240" : "0"); }
+    }
+    this.done();
+  }
+}
+export const demo = new Demo();

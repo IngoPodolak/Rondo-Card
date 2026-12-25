@@ -2,6 +2,7 @@ import test from "node:test"; import assert from "node:assert/strict"; import { 
 import { tidy, writePart, move, insert, validate, readPart, list } from "../src/config.ts";
 import { contents, short, kelvin, critical, fnsOf, toPct, fromPct, angle, discover, badges, isOn, toggle } from "../src/ha.ts";
 import { SECTIONS, effective } from "../src/auto.ts"; const settings = { all: { light_tile: "two", light_room: "one", cover: "closed", light_color: true } };
+import { live, merged } from "../src/config.ts"; import { locked, lockEnd, raw, write, setLock, outletOn, STEPS } from "../src/ha.ts";
 import { EN } from "../src/i18n.ts";
 
 const base = { type: "custom:rondo-card", area: "kitchen", slider: "light.ceiling", buttons: ["temperature", "cover.window", "light"] };
@@ -93,3 +94,19 @@ test("Text erreicht auf jeder Farbfüllung 4,5:1", () => {
   look("Standard", "#1d1e22", "#f2f3f5", 0.36, [...dark, ...white]); look("OLED", "#0c0d0f", "#f6f7f9", 0.4, [...["#ff7a1f", "#3f97ff", "#1fe0c8", "#3fc8ff", "#ffc01f"].map(hex), ...white]); look("Hell", "#ffffff", "#12151b", 0.55, [...["#f47a1c", "#4a9bff", "#14b8a6", "#2bb3ea", "#ffb400"].map(hex), ...white]);
   assert.deepEqual(bad, []);
 });
+
+test("Sperre erkennt Schalter, Automation und umgekehrten Helfer", () => {
+  const h = house({ "switch.m_sperre": { s: "on" }, "automation.licht": { s: "off" }, "input_boolean.aktiv": { s: "off" } });
+  assert.equal(locked(h, "switch.m_sperre"), true); assert.equal(locked(h, "automation.licht"), true); assert.equal(locked(h, "input_boolean.aktiv"), false); assert.equal(locked(h, "input_boolean.aktiv", true), true);
+  assert.deepEqual(discover(h, { area: "a", guard: "none" }).guards, []); assert.deepEqual(discover(h, { area: "a", guard: "automation.licht" }).guards, ["automation.licht"]);
+});
+test("Sperrdauer: Regler, Ende und Dauerhaft", () => {
+  const h = house({ "switch.m_sperre": { s: "on" } }), f: any = { id: "lock", ids: ["switch.m_sperre"] }; live.server = true;
+  assert.equal(lockEnd(h, f.ids), undefined); assert.equal(raw(h, f), STEPS.length - 1);
+  live.locks = { "switch.m_sperre": { until: new Date(Date.now() + 119 * 60000).toISOString() } }; assert.equal(STEPS[raw(h, f)], 120);
+  write(h, f, 4); assert.deepEqual(h.calls.pop(), ["rondo", "lock", { entity_id: f.ids, duration: 7200 }]); write(h, f, 0); assert.equal(h.calls.pop()[1], "unlock"); write(h, f, STEPS.length - 1); assert.deepEqual(h.calls.pop()[2], { entity_id: f.ids });
+  live.server = false; live.locks = {}; setLock(h, ["automation.x"], false, {}); assert.equal(h.calls.pop()[1], "turn_off"); setLock(h, ["switch.x"], false, {}); assert.equal(h.calls.pop()[1], "turn_on"); setLock(h, ["switch.x"], true, {}); assert.equal(h.calls.pop()[1], "turn_off");
+});
+test("Steckdose fragt nur, wenn sie an ist, ein Lichtschalter nie", () => { const h = house({ "switch.steckdose_theke": { s: "on" }, "switch.pumpe": { s: "on" }, "switch.outlet_b": { s: "off" }, "switch.m_sperre": { s: "on", a: { device_class: "outlet" } } }); assert.equal(outletOn(h, ["switch.steckdose_theke"]), true); assert.equal(outletOn(h, ["switch.pumpe"]), false); assert.equal(outletOn(h, ["switch.outlet_b"]), false); assert.equal(outletOn(h, ["switch.m_sperre"]), false); });
+test("Thermometer nur mit Regler, nicht bei bloßem Fühler", () => { const s = settings.all, a = house({ "sensor.t": { s: "21", a: { device_class: "temperature" } } }), b = house({ "climate.x": { s: "heat", a: { supported_features: 1 } } }); assert.deepEqual(effective(a, { area: "a" }, s).buttons, []); assert.deepEqual(effective(b, { area: "a" }, s).buttons, ["temperature"]); });
+test("Gemeinsamer Raum, Abweichung der Kachel gewinnt", () => { live.rooms = { a: { icon: "mdi:stove", buttons: ["light"], size: "mini" } }; assert.deepEqual(merged({ area: "a", icon: "mdi:x" }), { icon: "mdi:x", buttons: ["light"], area: "a" }); assert.deepEqual(merged({ area: "b" }), { area: "b" }); live.rooms = {}; });

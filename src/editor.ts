@@ -1,8 +1,12 @@
 import { LitElement, html, css, nothing } from "lit";
 import { dump, load } from "js-yaml";
-import { MAX_BUTTONS, expand, insert, isList, list, move, readPart, tidy, validate, without, writePart, type ListPart, type Obj, type Sel } from "./config.ts";
+import { KINDS, MAX_BUTTONS, ROOM_KEYS, expand, insert, isList, list, live, merged, move, roomKeys, readPart, tidy, validate, without, writePart, type ListPart, type Obj, type Sel } from "./config.ts";
 import { areaOf, contents, discover, dom, fake, gadget, label, type Hass } from "./ha.ts";
 import { effective, iconOf, palette, SECTIONS, target, tracked, usable, WORDS, type Eff } from "./auto.ts";
+import { board, itemMeta, itemsOf } from "./extra.ts";
+import { DEMO_AREAS, demo } from "./demo.ts";
+import { cardOf, cardsOf, loadHelpers } from "./foreign.ts";
+import { root } from "./extra.ts";
 import { PARTS, fields, type Field } from "./fields.ts";
 import { settings } from "./settings.ts";
 import { openSettings } from "./settings-ui.ts";
@@ -30,7 +34,8 @@ interface Src { zone?: Zone; index?: number; item: any; n: string; i: string }
 interface Over { zone: Zone | "trash"; index: number; m?: { x: number; y: number; w: number; h: number } }
 // Was aus einem Baustein wird, wenn er zwischen Kachel und ausgeklapptem Bereich wechselt
 const none = (l: string[]) => Object.fromEntries(l.map((w) => [w, ""]));
-const TO: Record<string, Obj> = { buttons: { ...none(Object.keys(SECTIONS)), climate: "temperature", brightness: "light", lamps: "light", white: "color", presets: "color", tilt: "cover" }, footer: { ...none(Object.keys(SECTIONS)), hvac: "climate", fanmode: "climate", light: "brightness", up: "cover", stop: "cover", down: "cover", minus: "temperature", plus: "temperature", power: "" }, badge: {}, popup: none(WORDS) };
+const TO: Record<string, Obj> = { buttons: { ...none(Object.keys(SECTIONS)), climate: "temperature", brightness: "light", lamps: "light", white: "color", presets: "color", tilt: "cover" }, footer: { ...none(Object.keys(SECTIONS)), hvac: "climate", fanmode: "climate", light: "brightness", up: "cover", stop: "cover", down: "cover", minus: "temperature", plus: "temperature", power: "" }, badge: {}, popup: none(WORDS), items: {} };
+const KIND: Record<string, string> = { section: "Abschnitt", nav: "Navigationsleiste", chips: "Knopfreihe", window: "Freies Fenster", beside: "Raum neben der Liste" };
 
 export class RondoEditor extends LitElement {
   static properties = { store: { attribute: false }, big: { type: Boolean, reflect: true }, _y: { state: true }, _err: { state: true }, _g: { state: true }, _msg: { state: true }, _q: { state: true } };
@@ -46,19 +51,23 @@ export class RondoEditor extends LitElement {
   }
   disconnectedCallback() { super.disconnectedCallback(); this.store?.removeEventListener("change", this.on); settings.removeEventListener("change", this.on); }
   private pick = (e: CustomEvent) => { if (Date.now() - this.skip > 300) this.store.select(e.detail); };
-  private get c() { return this.store.cfg; }
-  private get h() { return this.store.hass; }
-  private items(z: string): any[] { return (this.e as any)[z] ?? []; }
+  /** Was die Kachel wirklich zeigt: gemeinsamer Raum mit den Abweichungen dieser Kachel. */
+  private get c() { return merged(this.store.cfg); }
+  private get room(): Obj { const c = this.store.cfg; return (c.area && !c.kind && live.rooms[c.area]) || {}; }
+  private get h() { return this.store.cfg.demo ? demo.hass(this.store.hass) : this.store.hass; }
+  private items(z: string): any[] { return z === "items" ? itemsOf(this.c) : (this.e as any)[z] ?? []; }
   private meta(z: Zone, raw: any) {
     const b = expand(z, raw);
+    if (z === "items") return { ...itemMeta(this.h, b), open: false };
+    if (z === "footer" && b.card) return { n: t("HA-Karte"), i: "mdi:card-plus-outline", open: false };
     if (z === "badge") { const w = b.entity === "window", m = b.entity === "motion"; return { n: w ? t("Offene Fenster des Raums") : m ? t("Bewegung im Raum") : label(this.h, b.entity), i: b.icon ?? (w ? "mdi:window-open-variant" : m ? "mdi:motion-sensor" : iconOf(this.h, b.entity)), open: false }; }
     if (z === "popup" && (b.card || SECTIONS[b.entity])) return b.card ? { n: `${t("HA-Karte")}: ${b.card.type ?? ""}`, i: "mdi:card-plus-outline", open: false } : { n: t(SECTIONS[b.entity][0]), i: SECTIONS[b.entity][1], open: false };
     const x = target(this.h, this.c, this.e.r, this.e.o, b.entity);
     return { n: b.name ?? x.name, i: b.icon ?? x.icon, open: b.entity === "temperature" && !this.e.r.temp && this.e.r.temps.length > 1 };
   }
   private partName(s: Sel) { return s.part === "tile" ? t("Kachel") : s.index !== undefined && isList(s.part) && this.items(s.part)[s.index] !== undefined ? this.meta(s.part, this.items(s.part)[s.index]).n : t(PARTS.find((p) => p.p === s.part)!.n); }
-  private get tile() { const c = this.c; return c.name ?? (c.entity ? label(this.h, c.entity) : this.h.areas?.[c.area]?.name) ?? t(c.kind === "section" ? "Abschnitt" : "Kachel"); }
-  private get parts() { return this.c.kind === "section" ? PARTS.filter((p) => p.p === "icon" || p.p === "name") : this.c.entity ? PARTS.filter((p) => p.p !== "popup") : PARTS; }
+  private get tile() { const c = this.c; return c.name ?? (c.kind && !c.area ? t(KIND[c.kind] ?? "Kachel") : c.entity ? label(this.h, c.entity) : this.h.areas?.[c.area]?.name) ?? t(c.kind === "section" ? "Abschnitt" : "Kachel"); }
+  private get parts() { const k = this.c.kind; return k === "nav" || k === "chips" ? PARTS.filter((p) => p.p === "items") : KINDS.includes(k) ? [] : this.c.kind === "section" ? PARTS.filter((p) => p.p === "icon" || p.p === "name") : PARTS.filter((p) => p.p !== "items" && !(this.c.entity && p.p === "popup")); }
   private say(m: string) { this._msg = t(m); clearTimeout(this.mt); this.mt = setTimeout(() => (this._msg = undefined), 4500); }
 
   // ---------- Ziehen: sortieren, hinzufügen, entfernen, verschieben ----------
@@ -95,20 +104,23 @@ export class RondoEditor extends LitElement {
       const a = rs[i], b = rs[i - 1];
       return { zone, index: i, m: horiz ? { x: (a ? a.left - 3 : b ? b.right + 1 : box.right - 10) - 1, y: box.top + 5, w: 4, h: box.height - 10 } : { x: box.left + 8, y: (a ? a.top - 6 : b ? b.bottom + 2 : box.top + 4) - 1, w: box.width - 16, h: 4 } };
     };
-    for (const z of ["badge", "buttons", "footer", "popup"] as Zone[]) { const el = this.renderRoot.querySelector(`.list [data-zone=${z}]`), r = el?.getBoundingClientRect(); if (inside(r)) return z === "badge" && src.zone !== "badge" ? undefined : at(z, [...el!.querySelectorAll("[data-i]")], false, r!); }
+    for (const z of ["badge", "buttons", "footer", "popup", "items"] as Zone[]) { const el = this.renderRoot.querySelector(`.list [data-zone=${z}]`), r = el?.getBoundingClientRect(); if (inside(r)) return (z === "badge" && src.zone !== "badge") || (z === "items") !== (this.c.kind === "nav" || this.c.kind === "chips") ? undefined : at(z, [...el!.querySelectorAll("[data-i]")], false, r!); }
     if (src.zone === "badge") return undefined;
+    if (this.c.kind) { const bar = this.renderRoot.querySelector("rondo-card")?.shadowRoot?.querySelector("rondo-extra")?.shadowRoot, box = bar?.querySelector("nav,.row")?.getBoundingClientRect(); return inside(box, 10) ? at("items", [...bar!.querySelectorAll("[data-i]")], true, box!) : undefined; }
     const row = cq(".r"), more = cq(".more");
     if (inside(row, 8)) return at("buttons", [...card!.querySelectorAll(".kn>[data-part=buttons]")], true, row!);
     if (inside(more, 4)) return at("footer", [...card!.querySelectorAll(".fi")], false, more!);
     if (inside(q(".pad"), 6)) return { zone: "footer", index: this.items("footer").length };
   }
   private conv(z: Zone, item: any): any {
+    if (z === "items") return item;
+    if (item?.card) return z === "footer" || z === "popup" ? item : undefined;
     const b = expand(z, item), m = TO[z][b.entity]; if (m === "") return undefined;
     const o: Obj = { entity: m ?? b.entity }; for (const k of ["name", "icon", "confirm", "color"]) if (b[k] !== undefined && b[k] !== false && b[k] !== "auto") o[k] = b[k];
     return Object.keys(o).length === 1 ? o.entity : o;
   }
   private drop(src: Src, o: Over) {
-    const s = this.store, c: Obj = { ...s.cfg }, ent = (x: any) => expand("buttons", x).entity;
+    const s = this.store, c: Obj = { ...s.cfg }, ent = (x: any) => (typeof x === "object" && !x.entity ? JSON.stringify(x.card ? Math.random() : x) : expand("buttons", x).entity);
     if (o.zone === "trash") { c[src.zone!] = without(this.items(src.zone!), src.index!); s.sel = { part: src.zone! }; return s.set(c); }
     if (src.zone === o.zone) { const to = o.index > src.index! ? o.index - 1 : o.index; if (to === src.index) return; c[o.zone] = move(this.items(o.zone), src.index!, o.index); s.sel = { part: o.zone, index: to }; return s.set(c); }
     const it = this.conv(o.zone, src.item), l = this.items(o.zone);
@@ -131,14 +143,15 @@ export class RondoEditor extends LitElement {
     e.preventDefault(); s.sel = { part: z, index: to }; s.set({ ...s.cfg, [z]: move(l, i, d > 0 ? to + 1 : to) });
     this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>(`.list [data-zone=${z}] [data-i="${to}"]`)?.focus());
   }
-  private add(item: string) {
-    const s = this.store, z: Zone = s.sel.part === "badge" || s.sel.part === "popup" ? s.sel.part : s.sel.part === "footer" || TO.buttons[item] || this.items("buttons").length >= MAX_BUTTONS ? "footer" : "buttons";
+  private add(item: any) {
+    const s = this.store, z: Zone = this.c.kind ? "items" : item.card && s.sel.part !== "popup" ? "footer" : s.sel.part === "badge" || s.sel.part === "popup" ? s.sel.part : s.sel.part === "footer" || TO.buttons[item] || this.items("buttons").length >= MAX_BUTTONS ? "footer" : "buttons";
     this.drop({ item, n: "", i: "" }, { zone: z, index: this.items(z).length });
   }
 
   // ---------- Bereiche ----------
   private short(p: string) {
     const c = this.c;
+    if (Object.keys(this.room).length && roomKeys(p as any).some((k) => this.store.cfg[k] !== undefined && this.room[k] !== undefined)) return t("weicht ab");
     if (p === "icon") return expand("icon", c.icon).icon ? t("eigenes") : c.entity ? "" : t("vom Raum");
     if (p === "name") return c.values?.length ? String(c.values.length) : "";
     if (p === "slider") { const s = expand("slider", c.slider); return s.entity === "none" ? t("aus") : c.slider === undefined ? t("automatisch") : ""; }
@@ -163,19 +176,29 @@ export class RondoEditor extends LitElement {
       ${isList(z) && this.items(z).length ? html`<div>${this.items(z).map((b, i) => { const m = this.meta(z, b); return chip({ part: z, index: i }, m.i, m.open ? `${m.n}: ${t("auswählen")}` : m.n); })}</div>` : nothing}</nav>`;
   }
   private preview() {
-    const s = this.store, c = this.c, ids = tracked(this.h, c, this.e), sect = c.kind === "section", exp = c.size === "large" || s.exp || !!this._g;
-    const T = [["now", "Jetzt", "mdi:play"], ["on", "Alles an", "mdi:power-on"], ["off", "Alles aus", "mdi:power-off"], ...(this.e.r.covers.length ? [["move", "Fährt", "mdi:window-shutter-cog"]] : []), ["gone", "Nicht erreichbar", "mdi:alert-circle-outline"]];
+    const s = this.store, c = this.c, ids = tracked(this.h, c, this.e), sect = !!c.kind, exp = c.size === "large" || s.exp || !!this._g;
+    const kind = KINDS.includes(c.kind); const T = [["now", "Jetzt", "mdi:play"], ["on", "Alles an", "mdi:power-on"], ["off", "Alles aus", "mdi:power-off"], ...(this.e.r.covers.length ? [["move", "Fährt", "mdi:window-shutter-cog"]] : []), ["gone", "Nicht erreichbar", "mdi:alert-circle-outline"]];
     return html`<section class="pre" aria-label=${t("Vorschau")}><div class="top"><div class="seg" role="group">${[[false, "Handy", "mdi:cellphone"], [true, "Breit", "mdi:tablet"]].map((x) => html`<button aria-pressed=${s.wide === x[0]} @click=${() => { s.wide = x[0] as boolean; s.ping(); }}>${t(x[1] as string)}</button>`)}</div>
-        ${sect || c.size === "large" || (c.size && c.size !== "row") ? nothing : html`<div class="seg" role="group">${[[false, "Zugeklappt"], [true, "Ausgeklappt"]].map((x) => html`<button aria-pressed=${s.exp === x[0]} @click=${() => { s.exp = x[0] as boolean; s.ping(); }}>${t(x[1] as string)}</button>`)}</div>`}</div>
-      <div class="stage ${s.wide ? "wide" : ""}" @pointerdown=${this.fromCard}>${s.sel.part === "popup" ? html`<div class="winp" inert><rondo-window inline .hass=${fake(this.h, s.test, ids)} .stack=${[c]}></rondo-window></div>` : html`<rondo-card edit .hass=${fake(this.h, s.test, ids)} .sel=${s.sel} .expanded=${exp} ${cfgRef(c)}></rondo-card>`}
+        ${sect || kind || c.size === "large" || (c.size && c.size !== "row") ? nothing : html`<div class="seg" role="group">${[[false, "Zugeklappt"], [true, "Ausgeklappt"]].map((x) => html`<button aria-pressed=${s.exp === x[0]} @click=${() => { s.exp = x[0] as boolean; s.ping(); }}>${t(x[1] as string)}</button>`)}</div>`}</div>
+      <div class="stage ${s.wide ? "wide" : ""}" @pointerdown=${this.fromCard}>${s.sel.part === "popup" ? html`<div class="winp" inert><rondo-window inline .hass=${fake(this.h, s.test, ids)} .stack=${[s.cfg]}></rondo-window></div>` : html`<rondo-card edit .hass=${fake(this.h, s.test, ids)} .sel=${s.sel} .expanded=${exp} ${cfgRef(s.cfg)}></rondo-card>`}
         ${this._g && this._g.zone !== "badge" && !this.items("footer").length ? html`<div class="pad">${t("Ausgeklappter Bereich")}</div>` : nothing}
         <div class="trash ${this._g?.zone ? "show" : ""} ${this._g?.over?.zone === "trash" ? "hot" : ""}"><ha-icon icon="mdi:delete-outline"></ha-icon>${t("Hier ablegen zum Entfernen")}</div></div>
       ${this._msg ? html`<p class="warn" role="status">${this._msg}</p>` : nothing}
       ${sect ? nothing : html`<p class="mut hint">${t("Antippen wählt ein Teil aus. Ziehen sortiert, auch zwischen Kachel und ausgeklapptem Bereich.")}</p>
       <div class="test"><h4>${t("Zustand testen")}</h4><div class="chipr">${T.map((x) => html`<button class="chip" aria-pressed=${s.test === x[0]} @click=${() => { s.test = x[0]; s.ping(); }}><ha-icon .icon=${x[2]}></ha-icon>${t(x[1])}</button>`)}</div></div>`}</section>`;
   }
+  /** Vorrat für Navigationsleiste und Knopfreihe. */
+  private shelfItems() {
+    const h = this.h, q = this._q.trim().toLowerCase(), hit = (n: string) => !q || n.toLowerCase().includes(q);
+    const pill = (item: any) => { const m = itemMeta(h, expand("items", item)); return hit(m.n) ? html`<button class="chip pal" @pointerdown=${(e: PointerEvent) => this.grab(e, { item, n: m.n, i: m.i })} @click=${() => Date.now() - this.skip > 300 && (this.add(item), (this._q = ""))}><ha-icon .icon=${m.i}></ha-icon>${m.n}<ha-icon icon="mdi:plus"></ha-icon></button>` : nothing; };
+    const devs = q ? Object.keys(h.states).filter((id) => hit(label(h, id) + id)).slice(0, 24) : ["zone.home", ...Object.keys(h.states).filter((id) => ["person", "weather", "alarm_control_panel"].includes(dom(id)))].filter((id) => h.states[id]).slice(0, 8);
+    const G = (n: string, l: any[]) => (l.length ? html`<h4>${t(n)}</h4><div class="chipr">${l.map(pill)}</div>` : nothing);
+    return html`<div class="shelf"><h4>${t("Hinzufügen")}</h4><input type="search" aria-label=${t("Ansicht, Raum oder Gerät suchen")} placeholder=${t("Ansicht, Raum oder Gerät suchen")} .value=${this._q} @input=${(e: any) => (this._q = e.target.value)}>
+      ${G("Ansichten", board.views.map((v) => ({ path: v.path })))}${G("Fenster", board.frees.map((f) => ({ window: f.id })))}${G("Räume", Object.keys(h.areas ?? {}).map((area) => ({ area })))}${G("Geräte", devs)}</div>`;
+  }
   /** Vorrat zum Hineinziehen. */
   private shelf() {
+    if (this.c.kind) return this.shelfItems();
     const h = this.h, p = palette(h, this.c, this.e), win = this.store.sel.part === "popup", used = new Set((win ? this.items("popup") : [...this.items("buttons"), ...this.items("footer")]).map((b) => expand("buttons", b).entity)), q = this._q.trim().toLowerCase(), badge = this.store.sel.part === "badge";
     const pill = (item: string, n: string, i: string) => html`<button class="chip pal" @pointerdown=${(e: PointerEvent) => !badge && this.grab(e, { item, n, i })} @click=${() => Date.now() - this.skip > 300 && (this.add(item), (this._q = ""))}><ha-icon .icon=${i}></ha-icon>${n}<ha-icon icon="mdi:plus"></ha-icon></button>`;
     let word = badge ? [["window", t("Offene Fenster des Raums"), "mdi:window-open-variant"], ["motion", t("Bewegung im Raum"), "mdi:motion-sensor"]].filter((w) => !this.items("badge").some((b) => expand("badge", b).entity === w[0])) : win ? Object.keys(SECTIONS).filter((w) => !used.has(w)).map((w) => [w, t(SECTIONS[w][0]), SECTIONS[w][1]]) : p.word.filter((w) => !used.has(w)).map((w) => { const x = target(h, this.c, this.e.r, this.e.o, w); return [w, x.name, x.icon]; });
@@ -183,10 +206,11 @@ export class RondoEditor extends LitElement {
     let ids = (badge ? Object.keys(h.states).filter((id) => areaOf(h, id) && areaOf(h, id) === this.c.area) : p.devices).filter(fit);
     if (q) { word = word.filter((w) => w[1].toLowerCase().includes(q)); ids = Object.keys(h.states).filter((id) => fit(id) && (label(h, id) + id).toLowerCase().includes(q)).slice(0, 24); }
     return html`<div class="shelf"><h4>${t("Hinzufügen")}</h4><p class="mut">${badge ? "" : t("Auf die Kachel ziehen oder antippen")}</p><input type="search" aria-label=${t("Gerät suchen")} placeholder=${t("Gerät suchen")} .value=${this._q} @input=${(e: any) => (this._q = e.target.value)}>
-      <div class="chipr">${word.map((w) => pill(w[0], w[1], w[2]))}${ids.map((id) => pill(id, label(h, id), iconOf(h, id)))}</div>${word.length + ids.length ? nothing : html`<p class="mut">${t("Nichts Passendes gefunden.")}</p>`}</div>`;
+      <div class="chipr">${word.map((w) => pill(w[0], w[1], w[2]))}${ids.map((id) => pill(id, label(h, id), iconOf(h, id)))}${badge || q ? nothing : pill({ card: { type: "vertical-stack", cards: [] } } as any, t("HA-Karte"), "mdi:card-plus-outline")}</div>${word.length + ids.length ? nothing : html`<p class="mut">${t("Nichts Passendes gefunden.")}</p>`}</div>`;
   }
 
-  private setv(k: string, v: any) { const s = this.store; s.set(writePart(s.cfg, s.sel, k, v, isList(s.sel.part) ? this.items(s.sel.part) : undefined), s.sel.part + s.sel.index + k); }
+  /** Wer einen gemeinsamen Wert ändert, beginnt mit ihm und nicht bei null. */
+  private setv(k: string, v: any) { const s = this.store, p = s.sel.part, base: Obj = { ...s.cfg }; if (p !== "tile" && !isList(p)) for (const q of roomKeys(p)) if (base[q] === undefined && this.room[q] !== undefined) base[q] = this.room[q]; if (v === "" && ["close", "min"].includes(k)) v = undefined; if (["close", "min"].includes(k) && !isNaN(+v)) v = +v; s.set(writePart(base, s.sel, k, v, isList(s.sel.part) ? this.items(s.sel.part) : undefined), s.sel.part + s.sel.index + k); }
   private entity(f: Field, v: Obj) {
     const c = this.c, h = this.h, area = c.area ?? (c.entity && areaOf(h, c.entity)), all = Object.keys(h.states).filter((id) => !h.entities?.[id]?.hidden && f.d!(h, id)), here = all.filter((id) => area && areaOf(h, id) === area);
     const by = (a: string, b: string) => label(h, a).localeCompare(label(h, b)), cur = v[f.k] ?? "", opt = (id: string) => html`<option value=${id} ?selected=${cur === id}>${label(h, id)}</option>`, known = !cur || all.includes(cur) || f.words?.some((w) => w[0] === cur);
@@ -214,11 +238,24 @@ export class RondoEditor extends LitElement {
         return html`<div class="full"><div class="chipr">${mine.map((id) => html`<button class="chip" aria-label="${label(h, id)}: ${t("Entfernen")}" @click=${() => set(mine.length > 1 ? mine.filter((x) => x !== id) : undefined)}><ha-icon .icon=${iconOf(h, id)}></ha-icon>${label(h, id)}<ha-icon icon="mdi:close"></ha-icon></button>`)}</div>
           <select id=${f.k} class="wide" @change=${(e: any) => { const v = e.target.value; e.target.value = ""; if (v) set([...mine, v]); }}><option value="">${t("Gerät zuordnen")}</option>${lost.length ? html`<optgroup label=${t("Noch in keinem Raum")}>${lost.sort(by).map(o)}</optgroup>` : nothing}<optgroup label=${t("Andere Räume")}>${dev.filter((id) => areaOf(h, id)).sort(by).map(o)}</optgroup></select></div>`;
       }
+      case "ident": return html`<div class="full"><input id=${f.k} class="wide" .value=${cur ?? ""} @change=${(e: any) => set(e.target.value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || undefined)}><p class="mut">${t("Öffnet sich über die Navigationsleiste, die Knopfreihe oder von jeder anderen Karte aus mit der Navigation nach")} #${cur ?? "name"}</p></div>`;
+      case "view": return html`<select id="view" @change=${(e: any) => e.target.value && set(e.target.value)}><option value="">${t("Eigene Adresse")}</option>${board.views.map((x) => html`<option value=${x.path} ?selected=${x.path === cur}>${x.title ?? x.path}</option>`)}</select>${board.views.some((x) => x.path === cur) ? nothing : html`<input id=${f.k} class="wide" placeholder="/dashboard/view" .value=${cur ?? ""} @change=${(e: any) => set(e.target.value)}>`}`;
+      case "cards": return html`<div class="full"><rondo-cards .hass=${this.store.hass} .cards=${f.k === "card" ? cardsOf(cur) : cur ?? []} @cards=${(e: CustomEvent) => { e.stopPropagation(); set(f.k === "card" ? cardOf(e.detail) : e.detail.length ? e.detail : undefined); }}></rondo-cards></div>`;
       case "icon": if (customElements.get("ha-icon-picker")) return html`<ha-icon-picker .hass=${this.h} .value=${cur ?? ""} .placeholder=${t(f.ph ?? "")} @value-changed=${(e: CustomEvent) => { e.stopPropagation(); set(e.detail.value); }}></ha-icon-picker>`;
     }
     return html`<input id=${f.k} .value=${cur ?? ""} placeholder=${t(f.ph ?? "")} @input=${(e: any) => set(e.target.value)}>`;
   }
   private clip(): { part: string; value: any } | undefined { try { return JSON.parse(localStorage.getItem("rondo-clip")!) ?? undefined; } catch { return undefined; } }
+  /** Gemeinsamer Raum: ein Teil gilt für alle Dashboards oder weicht nur hier ab. */
+  private share() {
+    const s = this.store, c = s.cfg, h = s.hass, p = s.sel.part, area = c.area; if (!live.server || !area || c.kind || c.demo || p === "items") return nothing;
+    const K = roomKeys(p), own = K.filter((k) => c[k] !== undefined), all = K.filter((k) => this.room[k] !== undefined), adm = h.user?.is_admin;
+    const save = (r: Obj, next?: Obj) => h.callWS({ type: "rondo/room", area_id: area, config: Object.keys(r).length ? r : null }).then(() => { live.rooms = { ...live.rooms, [area]: r }; if (next) s.set(next); settings.ping(); }, () => this.say("Speichern hat nicht geklappt."));
+    const but = (l: any[]) => Object.fromEntries(Object.entries(c).filter(([k]) => !l.includes(k)));
+    if (!own.length && !all.length) return nothing;
+    return html`<div class="share ${own.length ? "" : "same"}"><ha-icon .icon=${own.length ? "mdi:pencil-circle-outline" : "mdi:home-group"}></ha-icon><div><b>${t(own.length ? (all.length ? "Weicht hier vom Raum ab" : "Gilt nur für diese Kachel") : "Gilt für alle Dashboards")}</b>
+      <div class="chipr">${own.length && adm ? html`<button class="chip" @click=${() => save({ ...this.room, ...Object.fromEntries(own.filter((k) => ROOM_KEYS.includes(k)).map((k) => [k, c[k]])) }, but(own))}>${t("Für alle Dashboards übernehmen")}</button>` : nothing}${own.length && all.length ? html`<button class="chip" @click=${() => s.set(but(own))}>${t("Wie im Raum")}</button>` : nothing}${!own.length && adm ? html`<button class="chip" @click=${() => save(Object.fromEntries(Object.entries(this.room).filter(([k]) => !K.includes(k))))}>${t("Im Raum zurücksetzen")}</button>` : nothing}</div></div></div>`;
+  }
   private settings_() {
     const s = this.store, c = this.c, p = s.sel.part, i = s.sel.index, z = isList(p) ? (p as Zone) : undefined, l = z ? this.items(z) : [], v = readPart(c, s.sel, l), fs = fields(s.sel, v, c, this.h).filter((f) => s.view === "all" || !f.adv);
     const m = z && i !== undefined && l[i] !== undefined ? this.meta(z, l[i]) : undefined, ic = m?.i ?? PARTS.find((x) => x.p === p)?.i ?? "mdi:card-outline", temps = m?.open ? this.e.r.temps : [];
@@ -227,10 +264,11 @@ export class RondoEditor extends LitElement {
     return html`<section class="set" aria-label=${t("Einstellungen")}><header><span class="bigi"><ha-icon .icon=${ic}></ha-icon></span><div><h2>${this.partName(s.sel)}</h2><p class="mut">${sub}</p></div></header>
       ${temps.length ? html`<div class="warn">${t("Im Raum gibt es mehrere passende Sensoren. Welcher soll es sein?")}<div class="chipr">${temps.map((id) => html`<button class="chip" @click=${() => this.setv("entity", id)}>${label(this.h, id)}</button>`)}</div></div>` : nothing}
       ${z && i === undefined ? html`<div class="narrowonly">${this.shelf()}</div>` : fs.map((f) => html`<div class="f"><label for=${f.k}>${t(f.l)}${f.lock ? html`<small>${t("Bei Schlössern und Toren immer an")}</small>` : nothing}</label>${this.control(f, v)}</div>`)}
-      <div class="acts">${m ? html`<button class="act del" @click=${() => { s.sel = { part: p }; s.set({ ...c, [p]: without(l, i!) }); }}><ha-icon icon="mdi:delete-outline"></ha-icon>${t("Entfernen")}</button>` : nothing}
-      ${p !== "tile" && c[p] !== undefined && p !== "name" ? html`<button class="act" @click=${() => { s.sel = { part: p }; s.set({ ...c, [p]: undefined }); }}><ha-icon icon="mdi:auto-fix"></ha-icon>${t("Wieder automatisch")}</button>` : nothing}
+      ${this.share()}
+      <div class="acts">${m ? html`<button class="act del" @click=${() => { s.sel = { part: p }; s.set({ ...s.cfg, [p]: without(l, i!) }); }}><ha-icon icon="mdi:delete-outline"></ha-icon>${t("Entfernen")}</button>` : nothing}
+      ${p !== "tile" && s.cfg[p] !== undefined && this.room[p] === undefined && p !== "name" ? html`<button class="act" @click=${() => { s.sel = { part: p }; s.set({ ...s.cfg, [p]: undefined }); }}><ha-icon icon="mdi:auto-fix"></ha-icon>${t("Wieder automatisch")}</button>` : nothing}
       ${p !== "tile" && p !== "name" && c[p] !== undefined ? html`<button class="act" @click=${() => { try { localStorage.setItem("rondo-clip", JSON.stringify({ part: p, value: c[p] })); this.say("Kopiert. Öffne eine andere Kachel und füge dort ein."); } catch { /* gesperrt */ } }}><ha-icon icon="mdi:content-copy"></ha-icon>${t("Einstellungen kopieren")}</button>` : nothing}
-      ${can && JSON.stringify(clip.value) !== JSON.stringify(c[p]) ? html`<button class="act" @click=${() => { s.sel = { part: p }; s.set({ ...c, [p]: clip.value }); }}><ha-icon icon="mdi:content-paste"></ha-icon>${t("Einfügen")}</button>` : nothing}</div>${c.kind === "section" ? nothing : html`<div class="wideonly">${this.shelf()}</div>`}</section>`;
+      ${can && JSON.stringify(clip.value) !== JSON.stringify(c[p]) ? html`<button class="act" @click=${() => { s.sel = { part: p }; s.set({ ...s.cfg, [p]: clip.value }); }}><ha-icon icon="mdi:content-paste"></ha-icon>${t("Einfügen")}</button>` : nothing}</div>${c.kind && !this.parts.some((x) => x.p === "items") ? nothing : html`<div class="wideonly">${this.shelf()}</div>`}</section>`;
   }
   private yaml() {
     const s = this.store, text = this._y ?? dump(s.cfg, { lineWidth: 100 });
@@ -248,12 +286,13 @@ export class RondoEditor extends LitElement {
       ${F.map((f) => { const x = A.filter((a) => a.floor_id === f.floor_id); return x.length ? html`<h4>${f.name}</h4><div class="grid2">${x.map(area)}</div>` : nothing; })}
       ${(() => { const x = A.filter((a) => !a.floor_id || !h.floors?.[a.floor_id]); return x.length ? html`<h4>${t(F.length ? "Weitere" : "Räume")}</h4><div class="grid2">${x.map(area)}</div>` : nothing; })()}
       ${devs.length ? html`<h4>${t("Geräte")}</h4><div class="grid2">${devs.map((id) => item(iconOf(h, id), label(h, id), h.areas?.[areaOf(h, id)]?.name ?? "", { entity: id }))}</div>` : nothing}
-      <h4>${t("Abschnitt")}</h4><div class="grid2">${item("mdi:format-header-1", t("Abschnitt mit Überschrift"), "", { kind: "section", name: t("Abschnitt") })}</div></section>`;
+      <h4>${t("Bausteine")}</h4><div class="grid2">${item("mdi:format-header-1", t("Abschnitt mit Überschrift"), t("Trennt Bereiche, zählt Lichter"), { kind: "section", name: t("Abschnitt") })}${item("mdi:dock-bottom", t("Navigationsleiste"), t("Unten fest, wechselt die Ansicht"), { kind: "nav" })}${item("mdi:dots-horizontal", t("Knopfreihe"), t("Werte und Schalter in einer Zeile"), { kind: "chips" })}${item("mdi:window-maximize", t("Freies Fenster"), t("Eigenes Pop-up, zum Beispiel für die Klingel"), { kind: "window", id: `fenster-${Date.now().toString(36).slice(-4)}`, name: t("Neues Fenster") })}${item("mdi:view-split-vertical", t("Raum neben der Liste"), t("Für Tablet und Desktop"), { kind: "beside" })}</div>
+      <h4>${t("Demohaus zum Ausprobieren")}</h4><p class="mut">${t("Erfundene Geräte, die nur in diesem Browser reagieren.")}</p><div class="grid2">${Object.entries(DEMO_AREAS).map(([id, [n, i]]) => item(i, t(n), t("Demoraum"), { demo: true, area: id }))}${item("mdi:air-conditioner", t("Klimaanlage"), t("Demogerät"), { demo: true, entity: "climate.demo_ac" })}${item("mdi:lock", t("Haustür"), t("Demogerät"), { demo: true, entity: "lock.demo_door" })}</div></section>`;
   }
   updated() { this.renderRoot.querySelectorAll<HTMLElement>(".chips>div").forEach((d) => { const c = d.querySelector<HTMLElement>("[aria-pressed=true]"); if (c && d.scrollWidth > d.clientWidth) d.scrollLeft = c.offsetLeft - d.offsetLeft - (d.clientWidth - c.offsetWidth) / 2; }); }
   render() {
-    const s = this.store; if (!s?.hass) return nothing; setLang(s.hass); settings.connect(s.hass);
-    const c = this.c, fresh = !c.area && !c.entity && c.kind !== "section"; this.e = effective(this.h, c, settings.all);
+    const s = this.store; if (!s?.hass) return nothing; setLang(s.hass); settings.connect(s.hass); board.connect(s.hass);
+    const c = this.c, fresh = !c.area && !c.entity && !c.kind; this.e = effective(this.h, c, settings.all);
     if (s.sel.index !== undefined && isList(s.sel.part) && this.items(s.sel.part)[s.sel.index] === undefined) s.sel = { part: s.sel.part };
     const pt = PARTS.find((p) => p.p === s.sel.part), crumb: [string, Sel][] = s.sel.part === "tile" ? [] : s.sel.index !== undefined ? [[t(pt!.n), { part: s.sel.part }], [this.partName(s.sel), s.sel]] : [[t(pt!.n), s.sel]], g = this._g, [ox, oy] = this.origin;
     return html`<div class="ed ${g ? "drag" : ""}"><div class="bar"><nav class="crumb" aria-label=${t("Pfad")}><button @click=${() => s.select({ part: "tile" })} class=${crumb.length ? "" : "cur"}>${this.tile}</button>${crumb.map((x, i) => html`<ha-icon icon="mdi:chevron-right"></ha-icon><button class=${i === crumb.length - 1 ? "cur" : ""} @click=${() => s.select(x[1])}>${x[0]}</button>`)}</nav>
@@ -278,6 +317,7 @@ export class RondoEditor extends LitElement {
     .shelf{margin-top:20px}.shelf input{width:100%;margin:10px 0}.pal{touch-action:pan-y;cursor:grab;-webkit-user-select:none;user-select:none}.pal ha-icon:last-child{color:var(--bl)}
     .set{padding:16px 18px}.set header{display:flex;gap:12px;align-items:center;margin-bottom:8px}.bigi{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--bl) 26%,#26272b);color:var(--bl);flex:none}
     .full{flex:1 1 100%;padding-bottom:6px}
+    .share{display:flex;gap:12px;margin-top:16px;padding:12px 14px;border-radius:18px;background:color-mix(in srgb,var(--or) 14%,transparent);--mdc-icon-size:22px}.share.same{background:#222328}.share .chipr{margin-top:8px}.share .chipr:empty{display:none}.f>input.wide,input.wide{width:100%;flex:1 1 100%}.shelf h4{margin-top:14px}.shelf h4+.chipr{margin-top:8px}
     .cols{display:flex;gap:7px;flex-wrap:wrap}.dot{width:32px;height:32px;border-radius:50%;background:var(--k);border:3px solid #17181b}.dot[aria-pressed=true]{box-shadow:0 0 0 2px var(--ink)}
     .auto{--k:conic-gradient(#ffc447,#ff8c3c,#b79cff,#5ba4fc,#62d18c,#ffc447)}.orange{--k:var(--or)}.yellow{--k:var(--ye)}.green{--k:var(--gr)}.teal{--k:var(--te)}.sky{--k:var(--cy)}.blue{--k:var(--bl)}.violet{--k:var(--pu)}.red{--k:var(--re)}
     .li{display:flex;align-items:center;gap:11px;width:100%;min-height:42px;border-radius:16px;padding:0 13px;font-weight:520;touch-action:pan-y}.li span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.li em{font-style:normal;font-weight:400;font-size:13px;color:var(--mut)}.li:hover{background:#222328}
@@ -290,6 +330,23 @@ export class RondoEditor extends LitElement {
     @container (max-width:430px){.set{padding:14px}.f>label{flex-basis:84px}.pre .test .chipr,.chips>div{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -14px;padding-left:14px;padding-right:14px}.chips .chip,.pre .test .chip{flex:none;white-space:nowrap}.f>select,.f>input:not([type=range]){flex-basis:196px;width:196px;padding:0 8px;font-size:13.5px}.tools .seg button{padding:0 9px}}
     @container (min-width:960px){.bar{padding:14px 26px}.grid{display:grid;grid-template-columns:290px minmax(0,1fr) 400px;overflow:hidden!important}.grid>*{overflow:auto}.list{display:block;padding:18px 14px;border-right:1px solid #292b30}.list h3{padding:0 13px 10px}.chips,.narrowonly{display:none}.wideonly{display:block}
       .pre{position:static;padding:22px 32px}.hint{margin:16px 0 22px}.set{border-left:1px solid #292b30;padding:22px 26px}}`];
+}
+
+/** Der Karten-Editor von Home Assistant selbst: auswählen, einrichten, sortieren. */
+export class RondoCards extends HTMLElement {
+  private h: any; private l: Obj[] = []; private ed: any; private box?: HTMLElement;
+  set hass(h: Hass) { this.h = h; if (this.ed) this.ed.hass = h; }
+  set cards(l: Obj[]) { const n = JSON.stringify(l) !== JSON.stringify(this.l); this.l = l; if (n && this.ed) this.ed.setConfig({ type: "vertical-stack", cards: l }); }
+  async connectedCallback() {
+    if (this.box) return; this.box = document.createElement("div"); this.box.style.cssText = "background:var(--ha-card-background,var(--card-background-color));color:var(--primary-text-color);border-radius:18px;padding:12px;color-scheme:normal"; this.append(this.box);
+    try {
+      const x = await loadHelpers(); x.createCardElement({ type: "vertical-stack", cards: [] }); await customElements.whenDefined("hui-vertical-stack-card");
+      const e = await (customElements.get("hui-vertical-stack-card") as any).getConfigElement(); e.hass = this.h; e.lovelace = root()?.host?.lovelace ?? { config: { views: [] }, editMode: true };
+      e.setConfig({ type: "vertical-stack", cards: this.l }); this.ed = e; this.box.append(e);
+      e.addEventListener("config-changed", (v: CustomEvent) => { v.stopPropagation(); const c = v.detail.config; if (!c?.cards) return; this.l = c.cards; e.setConfig(c); this.dispatchEvent(new CustomEvent("cards", { detail: c.cards })); });
+      for (const n of ["edit-detail-element", "GUImode-changed", "edit-sub-element"]) e.addEventListener(n, (v: Event) => v.stopPropagation());
+    } catch { this.box.textContent = t("Der Karten-Editor von Home Assistant ließ sich nicht laden. Trage die Karten in der YAML-Ansicht ein."); }
+  }
 }
 
 export class RondoCardEditor extends HTMLElement {

@@ -1,6 +1,7 @@
 import { LitElement, html, css, nothing } from "lit";
 import { settings, type Scope } from "./settings.ts";
 import type { Hass } from "./ha.ts";
+import { live } from "./config.ts";
 import { ACTIONS } from "./fields.ts";
 import { t, setLang } from "./i18n.ts";
 import { colors } from "./style.ts";
@@ -33,6 +34,10 @@ export class RondoSettings extends LitElement {
       ${L("Rollladen", this.seg("cover", [["closed", "in Prozent zu"], ["open", "in Prozent offen"]]))}
       ${L("Lamellenwinkel", this.seg("angle", [["deg", "Grad"], ["pct", "Prozent"]]))}
       ${this.v.angle === "deg" ? html`${L("Winkel geschlossen", this.sel("angle0", [-90, -75, 0, 75, 90, 180].map((n) => [n, n + "°"])), "angle0")}${L("Winkel offen", this.sel("angle100", [-90, -75, 0, 75, 90, 180].map((n) => [n, n + "°"])), "angle100")}` : nothing}
+      ${L("Text auf der Raumkachel", this.seg("room_line", [["climate", "Temperatur"], ["state", "Licht"]]))}
+      ${L("Steckdosen vor dem Ausschalten nachfragen", html`<button class="tog" role="switch" aria-label=${t("Steckdosen vor dem Ausschalten nachfragen")} aria-checked=${this.v.ask_outlet} @click=${() => this.set("ask_outlet", !this.v.ask_outlet)}></button>`)}
+      ${live.server ? L("Bewegungsmelder sperren für", this.sel("lock", [30, 60, 120, 240, 480, 0].map((n) => [n, n ? (n < 60 ? `${n} ${t("Min.")}` : `${n / 60} ${t("Std.")}`) : t("Dauerhaft")])), "lock") : nothing}
+      ${L("Gemeinsame Räume und Sperrdauer", html`<span class="mut">${t(live.server ? "Rondo-Integration aktiv" : "braucht die Rondo-Integration")}</span>`)}
       ${customElements.get("home-connect-card") ? L("Home Connect Card für Klima und Geräte nutzen", html`<button class="tog" role="switch" aria-label=${t("Home Connect Card für Klima und Geräte nutzen")} aria-checked=${this.v.hc_card} @click=${() => this.set("hc_card", !this.v.hc_card)}></button>`) : nothing}
       <h3>${t("Aussehen")}</h3>
       ${L("Stil", this.seg("style", [["auto", "Auto"], ["standard", "Standard"], ["oled", "OLED"], ["glass", "Milchglas"]]))}

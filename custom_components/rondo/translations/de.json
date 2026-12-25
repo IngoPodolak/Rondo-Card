@@ -1,0 +1,56 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Rondo",
+        "description": "Bringt die Rondo-Karten, gemeinsame Räume und zeitlich begrenzte Sperren für Bewegungsmelder. Du musst nichts eintragen."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Rondo ist schon eingerichtet."
+    }
+  },
+  "exceptions": {
+    "not_loaded": {
+      "message": "Rondo ist nicht eingerichtet."
+    }
+  },
+  "services": {
+    "lock": {
+      "name": "Melder sperren",
+      "description": "Sperrt einen Bewegungsmelder, auf Wunsch nur für eine bestimmte Zeit.",
+      "fields": {
+        "entity_id": {
+          "name": "Sperre",
+          "description": "Schalter, Helfer oder Automation, die den Melder sperrt."
+        },
+        "invert": {
+          "name": "Gesperrt bei Aus",
+          "description": "Einschalten, wenn der Melder gesperrt ist, solange der Schalter aus ist."
+        },
+        "duration": {
+          "name": "Dauer",
+          "description": "Wie lange gesperrt wird. Ohne Dauer und Uhrzeit bleibt die Sperre, bis sie jemand aufhebt."
+        },
+        "until": {
+          "name": "Bis",
+          "description": "Sperrt, bis die Uhr das nächste Mal diese Zeit zeigt."
+        }
+      }
+    },
+    "unlock": {
+      "name": "Melder freigeben",
+      "description": "Gibt einen Bewegungsmelder frei und löscht das Ende der Sperre.",
+      "fields": {
+        "entity_id": {
+          "name": "Sperre",
+          "description": "Schalter, Helfer oder Automation, die den Melder sperrt."
+        },
+        "invert": {
+          "name": "Gesperrt bei Aus",
+          "description": "Einschalten, wenn der Melder gesperrt ist, solange der Schalter aus ist."
+        }
+      }
+    }
+  }
+}
