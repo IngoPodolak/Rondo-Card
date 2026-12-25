@@ -16,7 +16,9 @@ Runde Kacheln für Home Assistant. Eine Kachel je Raum oder Gerät, eingerichtet
 - **Klima** mit Betriebsart, Lüfter, Lamellen, Eco und Display. Ist die [Home Connect Card](https://github.com/IngoPodolak/home-connect-card) installiert, öffnet sich ihre Ansicht für Klima und Hausgeräte.
 - **Badges** am Symbol zeigen offene Fenster und Bewegung, nur wo es einen Melder gibt.
 - **Schlösser, Garagentore und Tore fragen immer nach.** Wischen bewegt sie nie.
-- **Vor dem Ausschalten von Steckdosen** fragt Rondo ebenfalls. Das lässt sich abstellen.
+- **Heizung und Klima** zeigen als Balken, wie nah der Raum an der Solltemperatur ist. Erreicht heißt grün. Gestellt wird mit Minus und Plus.
+- **Fensterbild** bei Rollladen und Raffstore mit Sonnenstand und Wetter aus Home Assistant.
+- **Vor dem Ausschalten von Steckdosen, Heizung und Klima** fragt Rondo ebenfalls. Das lässt sich abstellen.
 - **Bewegungsmelder sperren** für 30 Minuten, 2 Stunden, bis morgen oder dauerhaft, über einen Schalter, einen Helfer oder eine Automation.
 - **Navigationsleiste, Knopfreihe und freie Fenster.** Ein freies Fenster nimmt jede Karte auf und öffnet sich auf Wunsch von selbst, etwa bei der Türklingel. Jede andere Karte öffnet es über die Navigation nach `#kurzname`.
 - **Raum neben der Liste** für Tablet und Desktop. Ist der Bildschirm zu schmal, öffnet sich der Raum als Pop-up.

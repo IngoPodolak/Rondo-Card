@@ -43,7 +43,7 @@ class Demo {
       for (const [id, [n, icon]] of Object.entries(DEMO_AREAS)) this.areas[id] = { area_id: id, name: t(n), icon };
       this.h = undefined;
     }
-    if (!this.h || this.real !== real) { this.real = real; this.h = { demo: true, states: this.states, entities: this.entities, devices: this.devices, areas: this.areas, floors: {}, locks: this.locks, locale: real.locale, language: real.language, config: real.config, themes: real.themes, user: real.user, localize: real.localize, formatEntityState: real.formatEntityState, formatEntityAttributeValue: real.formatEntityAttributeValue, callService: (d: string, s: string, x: Obj) => this.call(d, s, x), callWS: () => Promise.reject(new Error("demo")) }; }
+    if (!this.h || this.real !== real) { this.real = real; this.h = { demo: true, sky: real.states, states: this.states, entities: this.entities, devices: this.devices, areas: this.areas, floors: {}, locks: this.locks, locale: real.locale, language: real.language, config: real.config, themes: real.themes, user: real.user, localize: real.localize, formatEntityState: real.formatEntityState, formatEntityAttributeValue: real.formatEntityAttributeValue, callService: (d: string, s: string, x: Obj) => this.call(d, s, x), callWS: () => Promise.reject(new Error("demo")) }; }
     return this.h;
   }
   private put(id: string, state?: string, a: Obj = {}) { const s = this.states[id]; if (!s) return; this.states = { ...this.states, [id]: { ...s, state: state ?? s.state, attributes: { ...s.attributes, ...a }, last_changed: new Date().toISOString() } }; this.h = undefined; }

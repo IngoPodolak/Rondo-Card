@@ -16,7 +16,9 @@ Round tiles for Home Assistant. One tile per room or device, set up by tapping a
 - **Climate** with mode, fan, swing, eco and display. If the [Home Connect Card](https://github.com/IngoPodolak/home-connect-card) is installed, its view opens for climate and appliances.
 - **Badges** on the icon show open windows and motion, only where there is a sensor.
 - **Locks, garage doors and gates always ask first.** Swiping never moves them.
-- **Outlets ask before they are switched off.** You can turn that off.
+- **Heating and air conditioning** show a bar for how close the room is to its target. Green means reached. Minus and plus change it.
+- **Window scene** for shutters and external blinds with the sun position and weather from Home Assistant.
+- **Outlets, heating and air conditioning ask before they are switched off.** You can turn that off.
 - **Lock motion detectors** for 30 minutes, 2 hours, until tomorrow or permanently, with a switch, a helper or an automation.
 - **Navigation bar, button row and free windows.** A free window holds any card and can open by itself, for example when the doorbell rings. Any other card opens it by navigating to `#short-name`.
 - **Room beside the list** for tablet and desktop. If the screen is too narrow, the room opens as a pop-up.

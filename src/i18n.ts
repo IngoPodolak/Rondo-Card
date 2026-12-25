@@ -86,7 +86,7 @@ export const EN: Record<string, string> = {
   "Ansichten": "Views",
   "Der Karten-Editor von Home Assistant ließ sich nicht laden. Trage die Karten in der YAML-Ansicht ein.": "The card editor of Home Assistant could not be loaded. Enter the cards in the YAML view.",
   "Text auf der Raumkachel": "Text on the room tile",
-  "Steckdosen vor dem Ausschalten nachfragen": "Ask before switching off outlets",
+  "Steckdosen, Heizung und Klima vor dem Ausschalten nachfragen": "Ask before switching off outlets, heating and air conditioning", "Ziel erreicht": "Target reached", "Solltemperatur erreicht": "Target temperature reached",
   "Bewegungsmelder sperren für": "Lock motion detectors for",
   "Gemeinsame Räume und Sperrdauer": "Shared rooms and lock duration",
   "Rondo-Integration aktiv": "Rondo integration active",

@@ -65,6 +65,14 @@ export function setLock(h: Hass, ids: string[], inv: boolean, end: { minutes?: n
 }
 /** Nachlauf und Schwellen am selben Gerät wie der Melder. */
 export const tuning = (h: Hass, ids: string[]) => { const dev = new Set(ids.map((id) => h.entities?.[id]?.device_id).filter(Boolean)); return Object.keys(h.entities ?? {}).filter((id) => ["number", "select"].includes(dom(id)) && dev.has(h.entities[id].device_id) && !h.entities[id].hidden && !dead(h, id) && /nachlauf|timeout|hold|delay|cooldown|clear|lux|hell|illumin|bright|schwelle|threshold|sensi|empfind|dauer|duration/i.test(id + label(h, id))); };
+/** Wie nah der Raum an der Solltemperatur ist. Voll heißt erreicht. Ohne Ziel, etwa bei Aus oder nur Lüften, gibt es keinen Balken. */
+export function gauge(h: Hass, id: string, target?: number): { pct: number; reached: boolean; mode: "heat" | "cool" } | undefined {
+  const s = h.states[id], a = attr(h, id), now = parseFloat(a.current_temperature), to = target ?? parseFloat(a.temperature); if (!s || isNaN(now) || isNaN(to) || ["off", "dry", "fan_only", "unavailable", "unknown"].includes(s.state)) return undefined;
+  const f = h.config?.unit_system?.temperature === "°F" ? 1.8 : 1, mode = s.state === "cool" || (s.state !== "heat" && (a.hvac_action === "cooling" || (a.hvac_action !== "heating" && now > to))) ? "cool" : "heat", d = (mode === "cool" ? now - to : to - now) / f, reached = d < 0.3;
+  return { pct: reached ? 100 : Math.max(8, 100 - d * 20), reached, mode };
+}
+/** Ausschalten, das vorher nachfragt: Steckdosen, Heizung und Klima. */
+export const asksOff = (h: Hass, ids: string[]) => outletOn(h, ids) || ids.some((id) => ["climate", "water_heater"].includes(dom(id)) && isOn(h, id));
 /** Eingeschaltete Steckdose: Ausschalten kann etwas unterbrechen, das gerade läuft. */
 export const outletOn = (h: Hass, ids: string[]) => ids.some((id) => dom(id) === "switch" && h.states[id]?.state === "on" && !isGuard(h, id) && (dc(h, id) === "outlet" || /steckdose|outlet|socket|\bplug/i.test(label(h, id) + " " + id.replace(/_/g, " ")) || !!powerOf(h, id)));
 /** Leistung am selben Gerät, etwa bei einer Messsteckdose. */
