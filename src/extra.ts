@@ -1,6 +1,6 @@
 // Bausteine neben den Kacheln: Navigationsleiste, Knopfreihe, freies Fenster und der Raum neben der Liste.
 import { LitElement, html, css, nothing } from "lit";
-import { expand, list, type Obj, type Sel } from "./config.ts";
+import { expand, list, live, type Obj, type Sel } from "./config.ts";
 import * as H from "./ha.ts";
 import type { Hass } from "./ha.ts";
 import { iconOf } from "./auto.ts";
@@ -8,7 +8,7 @@ import { applyLook, settings } from "./settings.ts";
 import { num, setLang, t } from "./i18n.ts";
 import { colors, looks, named } from "./style.ts";
 import { demo } from "./demo.ts";
-import { besides, openWindow, windowFor } from "./window.ts";
+import { anyOpen, besides, openWindow, windowFor } from "./window.ts";
 
 const fire = (el: EventTarget, type: string, detail: any) => el.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
 export const dash = () => location.pathname.split("/")[1] || "lovelace";
@@ -31,8 +31,8 @@ class Board {
     const key = (this.key = dash()), n = ++this.gen; let cfg: any;
     try { cfg = await this.c.sendMessagePromise({ type: "lovelace/config", url_path: key === "lovelace" ? null : key }); } catch { cfg = {}; }
     if (n !== this.gen) return;
-    const found: Obj[] = [], walk = (x: any) => { if (!x || typeof x !== "object") return; if (x.type === "custom:rondo-card" && x.kind === "window" && x.id) found.push(x); Object.values(x).forEach(walk); };
-    walk(cfg.views); this.frees = found;
+    const found: Obj[] = [], hide = new Set<string>(), walk = (x: any) => { if (!x || typeof x !== "object") return; if (x.type === "custom:rondo-card" && x.kind === "trade" && !x.demo && Array.isArray(x.hide)) x.hide.forEach((id: string) => hide.add(id)); if (x.type === "custom:rondo-card" && x.kind === "window" && x.id) found.push(x); Object.values(x).forEach(walk); };
+    walk(cfg.views); this.frees = found; live.hide = [...hide];
     this.views = (cfg.views ?? []).map((v: any, i: number) => ({ ...v, path: `/${key}/${v.path ?? i}`, i })).filter((v: any) => !v.subview && v.visible !== false && !(Array.isArray(v.visible) && !v.visible.some((u: any) => u.user === (document.querySelector("home-assistant") as any)?.hass?.user?.id)));
     this.ready = true; this.watch(n); this.hash(); settings.ping();
   }
@@ -64,7 +64,11 @@ class Board {
     return true;
   }
   /** Jede HA-Karte kann ein Fenster öffnen: Navigation nach „#name“. */
-  private hash() { const id = decodeURIComponent(location.hash.slice(1)); if (!id || !this.frees.some((f) => f.id === id)) return; history.replaceState(history.state, "", location.pathname + location.search); this.open(id); }
+  private hash() { const id = decodeURIComponent(location.hash.slice(1)); if (!id || !this.frees.some((f) => f.id === id)) return; 
+    // Kam der Aufruf aus einem offenen Fenster, geht es erst einen Schritt zurück. So bleibt dieses Fenster beim Schließen stehen.
+    if (anyOpen() && !history.state?.rondoWindow) { addEventListener("popstate", () => this.open(id), { once: true }); return history.back(); }
+    history.replaceState(history.state, "", location.pathname + location.search); this.open(id);
+  }
 }
 export const board: Board = ((window as any).__rondoBoard ??= new Board());
 

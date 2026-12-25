@@ -1,6 +1,6 @@
 // Kachel und Fenster je Gewerk: Heizung, Beschattung, Licht sowie Fenster und Türen im ganzen Haus.
 import { LitElement, html, css, nothing } from "lit";
-import { expand, type Obj } from "./config.ts";
+import { expand, live, type Obj } from "./config.ts";
 import * as H from "./ha.ts";
 import type { Hass } from "./ha.ts";
 import * as P from "./plan.ts";
@@ -13,8 +13,9 @@ import { cfgRef } from "./ui.ts";
 export const TRADES: Record<string, [string, string, string]> = { heat: ["Heizung", "mdi:radiator", "var(--or)"], cover: ["Beschattung", "mdi:window-shutter", "var(--bl)"], light: ["Licht", "mdi:lightbulb", "var(--ye)"], open: ["Fenster und Türen", "mdi:shield-home", "var(--gr)"] };
 interface Open { id: string; n: string; i: string; bad: boolean; s: string }
 /** Fenster, Türen und Schlösser aller Räume. Haushaltsgeräte zählen nicht. */
-export function openings(h: Hass): Open[] {
-  const ids = Object.keys(h.states).filter((id) => ((H.isWindow(h, id) && (H.attr(h, id).device_class === "window" || !H.gadget(h, id))) || H.dom(id) === "lock" || (H.dom(id) === "cover" && H.critical(h, id))) && !h.entities?.[id]?.hidden && !h.entities?.[id]?.entity_category && !H.dead(h, id)), tw = H.cloudTwins(h, ids);
+export function openings(h: Hass, hide: string[] = []): Open[] {
+  const no = h.demo ? hide : [...hide, ...live.hide];
+  const ids = Object.keys(h.states).filter((id) => ((H.isWindow(h, id) && (H.attr(h, id).device_class === "window" || !H.gadget(h, id))) || H.dom(id) === "lock" || (H.dom(id) === "cover" && H.critical(h, id))) && !h.entities?.[id]?.hidden && !h.entities?.[id]?.entity_category && !no.includes(id) && !H.dead(h, id)), tw = H.cloudTwins(h, ids);
   return ids.filter((id) => !tw.has(h.entities?.[id]?.device_id) && (H.dom(id) === "lock" || H.areaOf(h, id) || H.dom(id) === "cover")).map((id) => { const l = H.dom(id) === "lock", bad = l ? h.states[id].state !== "locked" : H.dom(id) === "cover" ? h.states[id].state !== "closed" : h.states[id].state === "on"; return { id, bad, n: H.label(h, id), i: l ? (bad ? "mdi:lock-open-variant" : "mdi:lock") : H.dom(id) === "cover" ? (bad ? "mdi:garage-open" : "mdi:garage") : bad ? "mdi:window-open-variant" : "mdi:window-closed-variant", s: h.formatEntityState?.(h.states[id]) ?? h.states[id].state }; });
 }
 export class RondoTrade extends LitElement {
@@ -26,7 +27,7 @@ export class RondoTrade extends LitElement {
   disconnectedCallback() { super.disconnectedCallback(); settings.removeEventListener("change", this.upd); }
   willUpdate() { if (!this.hass) return; setLang(this.hass); applyLook(this, this.hass); }
   private get k(): Kind { return this.config.trade; }
-  private list(): Target[] { return P.targets(this.hass, this.k); }
+  private list(): Target[] { return P.targets(this.hass, this.k, this.config.hide); }
   private win(c: Obj) { if (!this.edit) openWindow(this, c, this.hass); }
   private all(l: Target[]) { return l.flatMap((x) => x.entities).filter((id) => !H.dead(this.hass, id)); }
   /** Alle Räume wärmer oder kälter, bis der nächste Wechsel im Zeitplan kommt. Mehrere Tipps werden zusammengefasst. */
@@ -34,7 +35,7 @@ export class RondoTrade extends LitElement {
   private rb(i: string, l: string, run: () => void, on = "") { return html`<button class="rb ${on ? "on" : ""}" style="--k:${on}" aria-label=${l} title=${l} @click=${(e: Event) => { if (this.edit) return; e.stopPropagation(); navigator.vibrate?.(6); run(); }}><ha-icon .icon=${i}></ha-icon></button>`; }
   private sum(l: Target[]): string {
     const h = this.hass, cov = settings.all.cover; if (this._n) return `${t("Alle Räume")} ${this._n > 0 ? "+" : "−"} ${num(Math.abs(this._n))}°`;
-    if ((this.config.trade as string) === "open") { const o = openings(h), b = o.filter((x) => x.bad); return b.length ? b.slice(0, 2).map((x) => `${x.n} ${x.s.toLowerCase()}`).join(", ") + (b.length > 2 ? ` +${b.length - 2}` : "") : t(o.length ? "Alles zu" : "Keine Fenster oder Türen gefunden"); }
+    if ((this.config.trade as string) === "open") { const o = openings(h, this.config.hide), b = o.filter((x) => x.bad); return b.length ? b.slice(0, 2).map((x) => `${x.n} ${x.s.toLowerCase()}`).join(", ") + (b.length > 2 ? ` +${b.length - 2}` : "") : t(o.length ? "Alles zu" : "Keine Fenster oder Türen gefunden"); }
     if (this.k === "heat") { const m = P.houseOf(h).mode, on = l.filter((x) => H.isOn(h, x.entities[0])), ok = on.filter((x) => H.gauge(h, x.entities[0])?.reached).length, v = l.map((x) => +H.attr(h, x.entities[0]).current_temperature).filter((x) => !isNaN(x)), avg = v.length ? `Ø ${num(v.reduce((a, b) => a + b, 0) / v.length)}°` : ""; return [m && m !== "home" && P.canPlan(h) ? t(P.MODES[m][0]) : "", on.length ? `${ok} ${t("von")} ${on.length} ${t("am Ziel")}` : t("alles aus"), avg].filter(Boolean).join(", "); }
     if (this.k === "cover") { const p = l.map((x) => this.pos(x)).filter((x): x is number => x !== undefined), z = p.filter((x) => x <= 2).length, o = p.filter((x) => x >= 98).length, mid = p.length - z - o; return [z ? `${z} ${t("zu")}` : "", mid ? `${mid} ${t("teilweise")}` : "", o ? `${o} ${t("offen")}` : ""].filter(Boolean).join(", ") || t(cov ? "nicht erreichbar" : ""); }
     const n = this.all(l).filter((id) => H.isOn(h, id)).length; return n ? `${n} ${t(n === 1 ? "Licht an" : "Lichter an")}` : t("alles aus");
@@ -69,11 +70,11 @@ export class RondoTrade extends LitElement {
     return html`<h3>${t("Heute")}</h3>${w.map(([x, p]) => html`<button class="br ${p.enabled ? "" : "off"}" @click=${() => this.win({ kind: "plan", plan: this.k, target: x })}><b>${x.name}</b><span>${P.segs(p, d, S).map((s) => html`<i style="left:${(s.a / P.DAY) * 100}%;width:${((s.e - s.a) / P.DAY) * 100}%;background:${P.css(P.rgb(h, this.k, s.v))}"></i>`)}<em style="left:${(P.nowMin() / P.DAY) * 100}%"></em></span></button>`)}`;
   }
   render() {
-    const h = this.hass, c = this.config; if (!h || !c) return nothing; const T = TRADES[c.trade] ?? TRADES.heat, open = (c.trade as string) === "open", l = open ? [] : this.list(), o = open ? openings(h) : [], bad = o.some((x) => x.bad), ic = expand("icon", c.icon), col = named(ic.color) ?? (open ? (bad ? "var(--re)" : "var(--gr)") : T[2]);
+    const h = this.hass, c = this.config; if (!h || !c) return nothing; const T = TRADES[c.trade] ?? TRADES.heat, open = (c.trade as string) === "open", l = open ? [] : this.list(), o = open ? openings(h, c.hide) : [], bad = o.some((x) => x.bad), ic = expand("icon", c.icon), col = named(ic.color) ?? (open ? (bad ? "var(--re)" : "var(--gr)") : T[2]);
     const active = open ? bad : this.k === "heat" ? l.some((x) => H.isOn(h, x.entities[0])) : this.k === "cover" ? l.some((x) => (this.pos(x) ?? 100) < 98) : this.all(l).some((id) => H.isOn(h, id));
     if (this.big) return html`${open ? html`${o.sort((a, b) => +b.bad - +a.bad).map((x) => html`<rondo-card .hass=${h} ${cfgRef({ entity: x.id })}></rondo-card>`)}` : html`<div class="kb">${this.keys(l)}<span>${this.sum(l)}</span></div>${this.house()}${this.plans()}${this.bars(l)}<h3>${t("Räume")}</h3><div class="gr">${l.flatMap((x): Obj[] => (this.k === "light" && x.area ? [{ area: x.area }] : x.entities.map((id) => ({ entity: id, ...(x.area && x.entities.length === 1 ? { name: x.name } : {}) })))).map((q) => html`<rondo-card .hass=${h} ${cfgRef(q)}></rondo-card>`)}</div>`}`;
-    return html`<div class="t" style="--c:${active ? col : "var(--mut)"}"><div class="hd"><button class="sym" aria-label="${c.name ?? t(T[0])}: ${t("Öffnen")}" @click=${() => this.win({ kind: "tradewin", trade: c.trade })}><ha-icon .icon=${ic.icon ?? T[1]}></ha-icon></button><button class="tx" aria-expanded=${open ? nothing : this._open} @click=${() => { if (this.edit) return; if (open) this.win({ kind: "tradewin", trade: "open" }); else this._open = !this._open; }}><b>${c.name ?? t(T[0])}</b><span>${this.sum(l)}</span></button>${this.keys(l)}</div>
-      ${open ? (o.length ? html`<div class="ps">${o.map((x) => html`<button class="pl" title=${x.n} aria-label="${x.n}: ${x.s}" style="--c:${x.bad ? "var(--re)" : "var(--mut)"}" @click=${() => this.win({ kind: "tradewin", trade: "open" })}><span class=${x.bad ? "on" : ""}><ha-icon .icon=${x.i}></ha-icon></span><b>${x.n}</b></button>`)}</div>` : nothing) : l.length ? html`<div class="ps">${l.map((x) => this.pill(x))}</div>` : html`<p class="mut">${t("Hier gibt es noch keine passenden Geräte.")}</p>`}
+    return html`<div class="t" style="--c:${active ? col : "var(--mut)"}"><div class="hd"><button class="sym" aria-label="${c.name ?? t(T[0])}: ${t("Öffnen")}" @click=${() => this.win({ kind: "tradewin", trade: c.trade, hide: c.hide })}><ha-icon .icon=${ic.icon ?? T[1]}></ha-icon></button><button class="tx" aria-expanded=${open ? nothing : this._open} @click=${() => { if (this.edit) return; if (open) this.win({ kind: "tradewin", trade: "open", hide: c.hide }); else this._open = !this._open; }}><b>${c.name ?? t(T[0])}</b><span>${this.sum(l)}</span></button>${this.keys(l)}</div>
+      ${open ? (o.length ? html`<div class="ps">${o.map((x) => html`<button class="pl" title=${x.n} aria-label="${x.n}: ${x.s}" style="--c:${x.bad ? "var(--re)" : "var(--mut)"}" @click=${() => this.win({ kind: "tradewin", trade: "open", hide: c.hide })}><span class=${x.bad ? "on" : ""}><ha-icon .icon=${x.i}></ha-icon></span><b>${x.n}</b></button>`)}</div>` : nothing) : l.length ? html`<div class="ps">${l.map((x) => this.pill(x))}</div>` : html`<p class="mut">${t("Hier gibt es noch keine passenden Geräte.")}</p>`}
       ${this._open && !open ? html`<div class="mo">${this.house()}${this.plans()}</div>` : nothing}</div>`;
   }
   static styles = [colors, looks, css`:host{display:block;font-size:14px;--mdc-icon-size:20px;-webkit-user-select:none;user-select:none;container-type:inline-size}ha-icon{display:grid;place-items:center;width:var(--mdc-icon-size);height:var(--mdc-icon-size);flex:none;pointer-events:none}h3{margin:16px 4px 8px;font-size:15px;font-weight:620}.mut{color:var(--mut);margin:0;padding:4px 14px 12px}

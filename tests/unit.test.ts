@@ -139,3 +139,7 @@ test("Strompreis: aktueller Sensor zuerst, Grenze in Cent, Rest der Bedingungen 
   const other = { entity: "sensor.out", below: 20 }, p = P.withPrice(h, { ...plan(day), conditions: [other] }, { entity: "sensor.price", below: 0.6 }); assert.equal(P.priceOf(h, p)!.below, 0.6); assert.equal(p.conditions!.length, 2); assert.ok(P.met(h, p)); h.states["sensor.price"].state = "0.6"; assert.ok(!P.met(h, p)); assert.ok(P.tooDear(h, p)); h.states["sensor.price"].state = "unavailable"; assert.ok(P.met(h, p));
   assert.deepEqual(P.withPrice(h, p).conditions, [other]); assert.equal(P.withPrice(h, P.withPrice(h, plan(day), { entity: "sensor.price", below: 1 })).conditions, undefined);
 });
+test("Abgewählte Geräte fehlen in Gewerken und bei „Alle Räume“", () => {
+  const h = house({ "cover.a": { a: { supported_features: 15 } }, "cover.far": { area: null, a: { supported_features: 15 } } } as any); const all = () => P.targets(h, "cover").flatMap((x) => x.entities);
+  assert.ok(all().includes("cover.a")); assert.ok(!P.targets(h, "cover", ["cover.a"]).flatMap((x) => x.entities).includes("cover.a")); live.hide = ["cover.a"]; assert.ok(!all().includes("cover.a")); live.hide = [];
+});

@@ -275,7 +275,8 @@ export const EN: Record<string, string> = {
   "aus ab": "off from",
   "Preisgrenze": "Price limit",
   "Strompreis": "Electricity price",
-  "Schaltet nach 5 Minuten aus. Wird der Strom wieder günstiger, heizt der Plan von selbst weiter.": "Switches off after 5 minutes. When electricity gets cheaper again, the schedule carries on by itself."
+  "Schaltet nach 5 Minuten aus. Wird der Strom wieder günstiger, heizt der Plan von selbst weiter.": "Switches off after 5 minutes. When electricity gets cheaper again, the schedule carries on by itself.",
+  "Diese Geräte zählen mit": "These devices are included"
 };
 let lang = "de";
 export const setLang = (h: any) => (lang = h?.locale?.language || h?.language || "de");

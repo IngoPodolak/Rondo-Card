@@ -18,7 +18,7 @@ export function fields(s: Sel, v: Obj, c: Obj, h: Hass): Field[] {
     case "tile": switch (c.kind) {
       case "nav": return [{ k: "labels", l: "Beschriftung", t: "seg", o: [["active", "Offene Ansicht"], ["always", "Immer"], ["never", "Nie"]] }];
       case "chips": return [];
-      case "trade": return [{ k: "trade", l: "Gewerk", t: "select", o: [["heat", "Heizung"], ["cover", "Beschattung"], ["light", "Licht"], ["open", "Fenster und Türen"]] }, { k: "name", l: "Name", t: "text" }, { k: "icon", l: "Symbol", t: "icon" }];
+      case "trade": return [{ k: "trade", l: "Gewerk", t: "select", o: [["heat", "Heizung"], ["cover", "Beschattung"], ["light", "Licht"], ["open", "Fenster und Türen"]] }, { k: "name", l: "Name", t: "text" }, { k: "icon", l: "Symbol", t: "icon" }, { k: "hide", l: "Diese Geräte zählen mit", t: "hide" }];
       case "beside": return [{ k: "area", l: "Raum am Anfang", t: "area" }, { k: "min", l: "Daneben ab Breite", t: "select", o: [["700", "700 Punkte"], ["900", "900 Punkte"], ["1100", "1100 Punkte"], ["1300", "1300 Punkte"]] }];
       case "window": return [{ k: "name", l: "Name", t: "text", ph: "Freies Fenster" }, { k: "icon", l: "Symbol", t: "icon" }, { k: "id", l: "Kurzname zum Öffnen", t: "ident" },
         { k: "trigger", l: "Öffnet sich von selbst bei", t: "entity", ph: "nie, nur von Hand", d: (_h, id) => ["binary_sensor", "event", "button", "input_button", "input_boolean", "switch", "person", "lock", "alarm_control_panel", "cover", "input_select", "media_player"].includes(dom(id)) },

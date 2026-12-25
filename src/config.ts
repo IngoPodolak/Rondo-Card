@@ -23,7 +23,7 @@ export const DEFAULTS: Record<string, Obj> = {
 /** Bausteine, die keine Kachel sind. */
 export const KINDS = ["nav", "chips", "window", "beside", "trade"];
 /** Was die Integration liefert: Räume für alle Dashboards und das Ende von Sperren. Ohne sie bleibt beides leer. */
-export const live: { server: boolean; rooms: Record<string, Obj>; locks: Record<string, { until: string }>; plans: Record<string, any>; house?: Obj; sun?: Obj; thermostats: Record<string, Obj> } = { server: false, rooms: {}, locks: {}, plans: {}, thermostats: {} };
+export const live: { server: boolean; rooms: Record<string, Obj>; locks: Record<string, { until: string }>; plans: Record<string, any>; house?: Obj; sun?: Obj; thermostats: Record<string, Obj>; hide: string[] } = { hide: [], server: false, rooms: {}, locks: {}, plans: {}, thermostats: {} };
 export const ROOM_TILE = ["extra", "hide", "lights", "climate", "shade", "cover", "guard", "guard_on", "window"];
 export const ROOM_KEYS = ["name", "icon", "badge", "values", "slider", "buttons", "footer", "popup", ...ROOM_TILE];
 /** Felder, die ein Teil im gemeinsamen Raum belegt. */

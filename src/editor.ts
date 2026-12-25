@@ -7,7 +7,8 @@ import { board, itemMeta, itemsOf } from "./extra.ts";
 import { DEMO_AREAS, demo } from "./demo.ts";
 import { cardOf, cardsOf, loadHelpers } from "./foreign.ts";
 import { root } from "./extra.ts";
-import { TRADES } from "./trade.ts";
+import { openings, TRADES } from "./trade.ts";
+import { targets } from "./plan.ts";
 import { PARTS, fields, type Field } from "./fields.ts";
 import { settings } from "./settings.ts";
 import { openSettings } from "./settings-ui.ts";
@@ -232,7 +233,7 @@ export class RondoEditor extends LitElement {
       case "color": return html`<div class="cols" role="group" aria-label=${t(f.l)}>${f.o!.map((o) => html`<button class="dot ${o[0]}" title=${t(o[1])} aria-label=${t(o[1])} aria-pressed=${o[0] === cur} @click=${() => set(o[0])}></button>`)}</div>`;
       case "lamps": { const all = Object.keys(this.h.states).filter((id) => dom(id) === "light" && areaOf(this.h, id) === this.c.area), on = new Set(this.e.r.lights); return html`<div class="chipr full">${all.map((id) => html`<button class="chip" aria-pressed=${on.has(id)} @click=${() => { on.has(id) ? on.delete(id) : on.add(id); set([...on]); }}>${label(this.h, id)}</button>`)}</div>`; }
       case "hide": {
-        const h = this.h, off: string[] = cur ?? [], k = contents(h, discover(h, { ...this.c, hide: undefined })), ids = [...new Set([...k.lights, ...k.covers, ...k.climates, ...k.motions, ...k.media, ...k.appliances, ...k.devices, ...k.power, ...k.gone, ...off.filter((id) => h.states[id])])];
+        const h = this.h, off: string[] = cur ?? [], k = contents(h, discover(h, { ...this.c, hide: undefined })), ids = [...new Set([...(this.c.kind === "trade" ? (this.c.trade === "open" ? openings(h).map((x) => x.id) : targets(h, this.c.trade).flatMap((x) => x.entities)) : []), ...k.lights, ...k.covers, ...k.climates, ...k.motions, ...k.media, ...k.appliances, ...k.devices, ...k.power, ...k.gone, ...off.filter((id) => h.states[id])])];
         return html`<div class="chipr full">${ids.map((id) => html`<button class="chip" aria-pressed=${!off.includes(id)} @click=${() => { const n = off.includes(id) ? off.filter((x) => x !== id) : [...off, id]; set(n.length ? n : undefined); }}><ha-icon .icon=${off.includes(id) ? "mdi:eye-off-outline" : iconOf(h, id)}></ha-icon>${label(h, id)}</button>`)}</div>`;
       }
       case "extra": {
