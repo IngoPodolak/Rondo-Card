@@ -5,7 +5,7 @@ export const COLOR_OPTS = [["auto", "Automatisch"], ["orange", "Orange"], ["yell
 /** Farbwelt: Standard dunkel und hell, OLED, dunkles und helles Glas. */
 export const colors = css`
   :host{--or:#ff8c3c;--bl:#5ba4fc;--te:#35d0c0;--cy:#5ac8fa;--gr:#62d18c;--ye:#ffc447;--re:#f0665b;--pu:#b79cff;
-    --card:#1d1e22;--edge:transparent;--btn:#303137;--trk:#2a2b30;--line:#34363c;--ink:#f2f3f5;--mut:#a2a5ad;--f0:22%;--f1:36%;--sym:22%;--r:28px;--h:50px;--s:38px;--k36:36px;
+    --card:#1d1e22;--edge:transparent;--btn:#303137;--trk:#2a2b30;--line:#34363c;--ink:#f2f3f5;--mut:#a2a5ad;--f0:22%;--f1:36%;--sym:22%;--r:28px;--fd:linear-gradient(90deg,#000 calc(100% - 24px),transparent);--fd2:linear-gradient(90deg,#000 calc(100% - 13px),transparent);--h:50px;--s:38px;--k36:36px;
     color:var(--ink);font-family:var(--ha-font-family-body,Inter,system-ui,sans-serif)}
   *{box-sizing:border-box}
   button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0;text-align:inherit;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
@@ -22,6 +22,16 @@ export const looks = css`
     --btn:color-mix(in srgb,var(--ink) 11%,transparent);--trk:color-mix(in srgb,var(--ink) 9%,transparent);--line:color-mix(in srgb,var(--ink) 22%,transparent)}
   :host([look~=theme][corners=round]){--r:var(--bubble-button-border-radius,var(--bubble-border-radius,28px))}
   :host([look~=theme]) .t,:host([look~=theme]) .mini{-webkit-backdrop-filter:var(--ha-card-backdrop-filter,none);backdrop-filter:var(--ha-card-backdrop-filter,none)}
+  /* Milchglas: feine Lichtkante und ein Schimmer in der Farbe des Geräts. Nur Verläufe, damit auch schwache Tablets flüssig bleiben. */
+  :host([frost]){--gl:rgba(255,255,255,.15);--gh:color-mix(in srgb,var(--ink) 8%,transparent);--gm:color-mix(in srgb,var(--ink) 1.5%,transparent);--rim:inset 0 1px 0 var(--gl),inset 0 0 0 1px color-mix(in srgb,var(--ink) 7%,transparent);--sheen:linear-gradient(160deg,var(--gh),var(--gm) 55%,color-mix(in srgb,var(--ink) 4%,transparent))}
+  :host([frost][look~=light]),:host([frost][look~=glass-light]){--gl:rgba(255,255,255,.95);--gh:rgba(255,255,255,.6);--gm:transparent;--rim:inset 0 1px 0 var(--gl),inset 0 0 0 1px rgba(20,30,50,.05),0 1px 5px rgba(30,40,60,.07)}
+  :host([frost]) .t,:host([frost]) .mini{background:radial-gradient(150px 90px at 24px 24px,color-mix(in srgb,var(--c,transparent) 26%,transparent),transparent),radial-gradient(60% 70% at 100% 100%,color-mix(in srgb,var(--c,transparent) 14%,transparent),transparent),var(--sheen),var(--card);box-shadow:var(--rim)}
+  /* Spiegel: für OLED und schwarze Designs. Nur Schrift, Linien und Farbe, keine Flächen. */
+  :host([look~=mirror]){--card:#000;--edge:#1d1e22;--btn:#101114;--trk:#0d0e10;--ring:color-mix(in srgb,var(--ink) 21%,transparent)}
+  :host([look~=mirror]) .sym,:host([look~=mirror]) .xs{background:none}:host([look~=mirror]) .tx b{font-weight:480}
+  :host([look~=mirror]) :is(.b,.rb,.nn):not(.on):not(.re):not(.pl[style]):not([aria-pressed=true]){background:none;box-shadow:inset 0 0 0 1px var(--ring)}
+  :host([look~=mirror]) :is(.b,.rb).on,:host([look~=mirror]) .rb.pl{background:none;color:var(--k);box-shadow:inset 0 0 0 1.5px var(--k)}:host([look~=mirror]) .nn.re{background:none;color:var(--re);box-shadow:inset 0 0 0 1.5px var(--re)}
+  :host([look~=mirror]) :is(.rm,.wdo,.lp,.s,.pn,.bx,.big3 button,.md button,.tile,.iseg,.seg){box-shadow:inset 0 0 0 1px var(--edge)}
   :host([grid]) .t,:host([grid]) .mini{margin:3px 0}
   :host([corners=soft]){--r:18px}:host([corners=square]){--r:8px}
   :host([anim=off]) *,:host([anim=off]) *::before{transition:none!important;animation:none!important}`;

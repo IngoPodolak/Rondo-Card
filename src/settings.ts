@@ -78,10 +78,19 @@ function inkDark(el: Element, or: boolean): boolean {
   const x = getComputedStyle(el).getPropertyValue("--primary-text-color").trim(), m = /^#([0-9a-f]{3,8})$/i.exec(x)?.[1], r = /rgba?\((\d+)[, ]+(\d+)[, ]+(\d+)/.exec(x), l = m ? (m.length < 6 ? [0, 1, 2].map((i) => parseInt(m[i] + m[i], 16)) : [0, 2, 4].map((i) => parseInt(m.slice(i, i + 2), 16))) : r ? [+r[1], +r[2], +r[3]] : undefined, v = l ? lum(l[0], l[1], l[2]) < 0.5 : or;
   inks.set(el, { t: Date.now(), v }); return v;
 }
+/** Schwarzer Hintergrund und schwarze Kacheln: ein OLED-Design. Ein Hintergrundbild spricht dagegen. */
+const blacks = new WeakMap<Element, { t: number; v: boolean }>();
+export function rgba(x: string): number[] | undefined { x = x.trim(); if (x === "black") return [0, 0, 0, 1]; if (x === "transparent") return [0, 0, 0, 0]; const m = /^#([0-9a-f]{3,8})$/i.exec(x)?.[1]; if (m) { const w = m.length < 6 ? [...m].map((c) => parseInt(c + c, 16)) : m.match(/../g)!.map((c) => parseInt(c, 16)); return [w[0], w[1], w[2], w[3] === undefined ? 1 : w[3] / 255]; } const r = /^rgba?\((\d+)[, ]+(\d+)[, ]+(\d+)(?:[,/ ]+([\d.]+)(%?))?\)$/.exec(x); return r ? [+r[1], +r[2], +r[3], r[4] === undefined ? 1 : +r[4] / (r[5] ? 100 : 1)] : undefined; }
+function black(el: Element): boolean {
+  const c = blacks.get(el); if (c && Date.now() - c.t < 4000) return c.v; if (!el.isConnected) return c?.v ?? false;
+  const cs = getComputedStyle(el), g = (...k: string[]) => { for (const x of k) { const v = cs.getPropertyValue(x).trim(); if (v) return rgba(v); } return undefined; }, bg = g("--primary-background-color"), card = g("--bubble-button-main-background-color", "--bubble-main-background-color", "--ha-card-background", "--card-background-color"), pic = /url\(|gradient\(/.test(cs.getPropertyValue("--view-background") + cs.getPropertyValue("--lovelace-background"));
+  const v = !!bg && !!card && !pic && lum(bg[0], bg[1], bg[2]) < 0.012 && lum(card[0], card[1], card[2]) * card[3] < 0.03; blacks.set(el, { t: Date.now(), v }); return v;
+}
 /** Farbwelt an ein Element schreiben: Stil, Ecken, Animation, Glaswerte. */
 export function applyLook(el: HTMLElement, h: Hass) {
   const s = settings.all, l = settings.look, dark = h.themes?.darkMode !== false, bright = l.style === "glass" ? (s.glass === "auto" ? brightBg(el) ?? !dark : s.glass === "light") : false;
-  el.setAttribute("look", l.style === "glass" ? (bright ? "glass-light" : "glass") : l.style === "theme" ? (inkDark(el, !dark) ? "theme light" : "theme") : l.style === "oled" ? "oled" : dark ? "standard" : "light");
+  const ink = l.style === "theme" && inkDark(el, !dark), mirror = l.style === "oled" || (l.style === "theme" && !ink && black(el)); el.toggleAttribute("frost", !mirror);
+  el.setAttribute("look", l.style === "glass" ? (bright ? "glass-light" : "glass") : l.style === "theme" ? (ink ? "theme light" : mirror ? "theme mirror" : "theme") : l.style === "oled" ? "oled mirror" : dark ? "standard" : "light");
   el.setAttribute("corners", s.corners); el.setAttribute("anim", settings.anim);
   // Auf Glas bleibt immer so viel Fläche stehen, dass Text lesbar ist
   el.style.setProperty("--a", String(Math.min(0.95, Math.max(bright ? 0.5 : 0.38, l.alpha)))); el.style.setProperty("--blur", l.blur + "px");

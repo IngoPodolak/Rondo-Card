@@ -188,3 +188,17 @@ test("Diagramm: runde Achsen, Ablesen zwischen Punkten, Verdichten", () => {
   const p = points("climate.a", [{ s: "heat", a: { current_temperature: 20 }, lu: 100 }, { s: "unavailable", a: {}, lu: 150 }, { s: "heat", a: { current_temperature: 21 }, lu: 200 }], 120e3, 300e3); assert.deepEqual(p, [[120e3, 20], [200e3, 21], [300e3, 21]]);
   assert.ok(thin(Array.from({ length: 900 }, (_, i) => [i, i] as [number, number]), 100).length <= 100); const A = axis(24, "de", +new Date(2026, 0, 2, 15)); assert.deepEqual(A.xs.map((x) => x[1]), ["18", "0", "6", "12"]);
 });
+import * as K from "../src/cal.ts"; import { rgba } from "../src/settings.ts";
+test("Kalender: Kalenderwochen, Tage und nächster Termin", () => {
+  for (const [y, m, d, w] of [[2026, 12, 26, 52], [2026, 12, 28, 53], [2027, 1, 3, 53], [2027, 1, 4, 1], [2024, 12, 30, 1], [2021, 1, 1, 53]]) assert.equal(K.week(new Date(y, m - 1, d)), w, `${y}-${m}-${d}`);
+  assert.equal(K.dkey(K.weekStart(new Date(2026, 11, 26), 1)), "2026-12-21"); assert.equal(K.dkey(K.weekStart(new Date(2026, 11, 27), 0)), "2026-12-27");
+  const l = K.read([{ summary: "Ganz", start: { date: "2026-12-26" }, end: { date: "2026-12-27" } }, { summary: "Abend", start: { dateTime: new Date(2026, 11, 26, 19, 30).toISOString() }, end: { dateTime: new Date(2026, 11, 27, 0, 0).toISOString() }, description: "Zeile 1<br>Zeile <b>2</b>" }, { summary: "Früh", start: { dateTime: new Date(2026, 11, 28, 8).toISOString() }, end: { dateTime: new Date(2026, 11, 28, 9).toISOString() } }], "calendar.a"), D = (n: number) => new Date(2026, 11, n);
+  assert.deepEqual(l.map((x) => x.all), [true, false, false]); assert.equal(l[1].desc, "Zeile 1\nZeile 2"); assert.deepEqual([26, 27, 28].map((d) => l.filter((x) => K.onDay(x, D(d))).map((x) => x.sum)), [["Ganz", "Abend"], [], ["Früh"]]);
+  const n = K.nextOf(l, new Date(2026, 11, 26, 17)); assert.equal(n.today?.sum, "Abend"); assert.equal(n.left, 2); assert.equal(n.later?.sum, "Früh"); assert.equal(K.nextOf(l, new Date(2026, 11, 27, 9)).today, undefined);
+});
+test("Neuer Termin: Tag und Uhrzeit aus dem Titel", () => {
+  const now = new Date(2026, 11, 26, 17), q = (s: string) => { const x = K.quick(s, now); return [x.sum, x.day && K.dkey(x.day), x.time]; };
+  assert.deepEqual(q("Morgen 18 Uhr Kino mit Kim"), ["Kino mit Kim", "2026-12-27", "18:00"]); assert.deepEqual(q("Zahnarzt Mittwoch um 10:15"), ["Zahnarzt", "2026-12-30", "10:15"]); assert.deepEqual(q("Feier am 2.1. 20 Uhr"), ["Feier", "2027-01-02", "20:00"]);
+  assert.deepEqual(q("Guten Morgen Yoga"), ["Guten Morgen Yoga", undefined, undefined]); assert.deepEqual(q("Raum 12 streichen"), ["Raum 12 streichen", undefined, undefined]); assert.deepEqual(q("Tomorrow 9:30 dentist"), ["dentist", "2026-12-27", "09:30"]);
+});
+test("Farben von Designs lesen", () => { assert.deepEqual(rgba("#000"), [0, 0, 0, 1]); assert.deepEqual(rgba("rgba(10, 20, 30, 0.5)"), [10, 20, 30, 0.5]); assert.deepEqual(rgba("#11223380"), [17, 34, 51, 128 / 255]); assert.equal(rgba("var(--x)"), undefined); });

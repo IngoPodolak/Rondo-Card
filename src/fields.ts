@@ -5,7 +5,7 @@ import { settings } from "./settings.ts";
 import { t } from "./i18n.ts";
 import { board } from "./extra.ts";
 import { COLOR_OPTS } from "./style.ts";
-export interface Field { k: string; l: string; t: "select" | "seg" | "toggle" | "text" | "icon" | "entity" | "area" | "color" | "lamps" | "action" | "extra" | "hide" | "cards" | "view" | "ident" | "kinds"; o?: string[][]; d?: (h: Hass, id: string) => boolean; adv?: boolean; words?: string[][]; ph?: string; lock?: boolean }
+export interface Field { k: string; l: string; t: "select" | "seg" | "toggle" | "text" | "icon" | "entity" | "area" | "color" | "lamps" | "action" | "extra" | "hide" | "cards" | "view" | "ident" | "kinds" | "cals"; o?: string[][]; d?: (h: Hass, id: string) => boolean; adv?: boolean; words?: string[][]; ph?: string; lock?: boolean }
 export const ACTIONS = [["toggle", "Schalten"], ["mode", "Funktion wechseln"], ["grow", "Vergrößern"], ["popup", "Pop-up"], ["history", "Verlauf"], ["more-info", "HA-Details"], ["none", "Nichts"]];
 export const PARTS: { p: Sel["part"]; n: string; i: string }[] = [
   { p: "icon", n: "Symbol", i: "mdi:shape-outline" }, { p: "badge", n: "Badges", i: "mdi:bell-badge" }, { p: "name", n: "Name und Werte", i: "mdi:format-title" },
@@ -26,6 +26,7 @@ export function fields(s: Sel, v: Obj, c: Obj, h: Hass): Field[] {
         ...(c.trigger ? [{ k: "close", l: "Schließt von selbst", t: "select", o: [["30", "nach 30 Sekunden"], ["60", "nach 1 Minute"], ["180", "nach 3 Minuten"], ["state", "wenn der Zustand endet"], ["0", "nie"]] } as Field] : []), { k: "cards", l: "Inhalt", t: "cards" }];
     }
     if (c.entity && dom(c.entity) === "weather") return [{ k: "entity", l: "Wetterdienst", t: "entity", d: (_h, id) => dom(id) === "weather" }, { k: "name", l: "Name", t: "text", ph: "Wetter" }, { k: "size", l: "Größe", t: "select", o: [["row", "Zeile, klappt auf"], ["large", "Immer ausgeklappt"], ["square", "Große Karte"], ["strip", "Nur Vorhersage"]] }, ...(["square", "strip"].includes(c.size) ? [{ k: "span", l: "Zeigt", t: "seg", o: [["days", "Tage"], ["hours", "Stunden"]] } as Field] : [{ k: "view", l: "Ausgeklappt", t: "seg", o: [["detail", "Mit Kurve"], ["calm", "Schlicht"]] } as Field]), ...(board.frees.length ? [{ k: "window", l: "Pop-up öffnet", t: "select", adv: true, o: [["", "eigenes Fenster"], ...board.frees.map((f) => [f.id, f.name ?? f.id])] } as Field] : []), { k: "cards", l: "Weitere Karten im Fenster, zum Beispiel ein Regenradar", t: "cards" }];
+    if (c.entity && dom(c.entity) === "calendar") return [{ k: "calendars", l: "Kalender", t: "cals" }, { k: "name", l: "Name", t: "text", ph: "Kalender" }, { k: "size", l: "Größe", t: "seg", o: [["row", "Zeile, klappt auf"], ["large", "Immer ausgeklappt"]] }];
     return c.kind === "section" ? [{ k: "area", l: "Raum", t: "area" }] : [
       ...(c.entity ? [{ k: "entity", l: "Gerät", t: "entity", d: (h2, id) => usable(h2, id) || ["binary_sensor", "person", "weather", "vacuum", "alarm_control_panel"].includes(dom(id)) } as Field] : [{ k: "area", l: "Raum", t: "area" } as Field]),
       { k: "size", l: "Größe", t: "seg", o: [["mini", "Mini"], ["half", "Halb"], ["row", "Zeile"], ["large", "Groß"]] },

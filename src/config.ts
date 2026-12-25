@@ -43,7 +43,7 @@ export function compact(kind: string, o: Obj): any {
 export const expand = (kind: string, v: any): Obj => ({ ...DEFAULTS[kind], ...(typeof v === "string" ? { [SHORT[kind]]: v } : v || {}) });
 export const list = (v: any): any[] | undefined => (v === undefined || v === null ? undefined : Array.isArray(v) ? v : [v]);
 
-const TILE = ["area", "entity", "size", "cover", "shade", "climate", "lights", "extra", "hide", "guard", "guard_on", "window", "id", "trigger", "state", "close", "view", "span", "min", "labels", "cards", "trade", "tap", "hold"];
+const TILE = ["area", "entity", "size", "cover", "shade", "climate", "lights", "extra", "hide", "guard", "guard_on", "window", "id", "trigger", "state", "close", "view", "span", "calendars", "colors", "min", "labels", "cards", "trade", "tap", "hold"];
 const ORDER = ["type", "kind", "trade", "id", "area", "entity", "size", "name", "icon", "items", "badge", "values", "slider", "buttons", "footer", "popup", "extra", "hide", "lights", "climate", "shade", "cover", "tap", "hold"];
 /** Leere und unbenutzte Felder fallen weg, die Reihenfolge ist immer gleich, Unbekanntes bleibt erhalten. */
 export function tidy(cfg: Obj): Obj {

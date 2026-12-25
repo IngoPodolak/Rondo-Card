@@ -41,6 +41,7 @@ export class RondoSettings extends LitElement {
       ${customElements.get("home-connect-card") ? L("Home Connect Card für Klima und Geräte nutzen", html`<button class="tog" role="switch" aria-label=${t("Home Connect Card für Klima und Geräte nutzen")} aria-checked=${this.v.hc_card} @click=${() => this.set("hc_card", !this.v.hc_card)}></button>`) : nothing}
       <h3>${t("Aussehen")}</h3>
       ${L("Stil", this.seg("style", [["auto", "Dashboard"], ["standard", "Rondo"], ["oled", "OLED"], ["glass", "Milchglas"]]))}
+      ${settings.look.style === "oled" ? html`<p class="mut">${t("Smart-Mirror-Stil: nur Schrift, Linien und Farbe auf Schwarz.")}</p>` : settings.look.style === "theme" ? html`<p class="mut">${t("Bei einem schwarzen Dashboard-Design wählt Rondo von selbst den Smart-Mirror-Stil.")}</p>` : nothing}
       ${settings.look.style === "glass" ? html`${L("Glas", this.seg("glass", [["auto", "Auto"], ["dark", "Dunkel"], ["light", "Hell"]]))}${L("Durchsichtigkeit", this.rng("transparency", 90, "%"), "transparency")}${L("Unschärfe", this.rng("blur", 40, "px"), "blur")}` : nothing}
       ${L("Ecken", this.seg("corners", [["round", "Rund"], ["soft", "Weich"], ["square", "Kantig"]]))}
       ${L("Animationen auf diesem Gerät", html`<div class="seg" role="group">${[["full", "Voll"], ["low", "Sparsam"], ["off", "Aus"]].map((x) => html`<button aria-pressed=${settings.anim === x[0]} @click=${() => settings.setAnim(x[0])}>${t(x[1])}</button>`)}</div>`)}

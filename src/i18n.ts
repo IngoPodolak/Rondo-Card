@@ -380,7 +380,9 @@ export const EN: Record<string, string> = {
   "Mit Kurve": "With chart",
   "Schlicht": "Plain",
   "Erdgeschoss": "Ground floor", "Obergeschoss": "Upper floor",
-  "N": "N", "NO": "NE", "O": "E", "SO": "SE", "S": "S", "SW": "SW", "W": "W", "NW": "NW"
+  "N": "N", "NO": "NE", "O": "E", "SO": "SE", "S": "S", "SW": "SW", "W": "W", "NW": "NW",
+  "Kalender": "Calendar", "KW": "Week", "in": "in", "Morgen": "Tomorrow", "Termin": "event", "Termine": "events", "ganztägig": "all day", "Ganztägig": "All day", "Lädt": "Loading", "Heute nichts mehr": "Nothing left today", "Keine Termine in den nächsten zwei Wochen": "No events in the next two weeks", "Keine Termine": "No events", "Neuer Termin": "New event", "Voriger Monat": "Previous month", "Nächster Monat": "Next month", "Liste": "List", "2 Wochen": "2 weeks", "Monat": "Month", "frei": "free", "Titel": "Title", "Morgen 18 Uhr Kino": "Tomorrow 18:00 cinema", "Von": "From", "Bis": "To", "Bitte einen Titel eingeben.": "Please enter a title.", "Nicht gespeichert": "Not saved", "Termine, Woche und Uhr": "Events, week and clock", "Familie": "Family", "Arbeit": "Work", "Feiertage": "Holidays", "Abfall": "Waste", "Kochen mit Freunden und Spieleabend": "Cooking with friends and game night", "Kaffee bei Oma": "Coffee at grandma's", "Feier bei Freunden": "Party with friends", "Schwimmen": "Swimming", "Kurzurlaub": "Short trip", "Frühdienst": "Early shift", "Spätdienst": "Late shift", "Zahnarzt": "Dentist", "Schulung": "Training", "Feiertag": "Public holiday", "Gelbe Tonne": "Recycling bin", "Biotonne": "Organic waste", "Restmüll": "Residual waste",
+  "Smart-Mirror-Stil: nur Schrift, Linien und Farbe auf Schwarz.": "Smart mirror style: only text, lines and color on black.", "Bei einem schwarzen Dashboard-Design wählt Rondo von selbst den Smart-Mirror-Stil.": "With a black dashboard theme, Rondo picks the smart mirror style by itself."
 };
 let lang = "de";
 export const setLang = (h: any) => (lang = h?.locale?.language || h?.language || "de");
