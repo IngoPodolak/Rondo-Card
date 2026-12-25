@@ -4,6 +4,13 @@ export const dom = (id = "") => id.split(".")[0];
 export const attr = (h: Hass, id?: string): Obj => h.states[id!]?.attributes || {};
 export const areaOf = (h: Hass, id: string) => h.entities?.[id]?.area_id ?? h.devices?.[h.entities?.[id]?.device_id]?.area_id;
 export const label = (h: Hass, id: string) => attr(h, id).friendly_name ?? id;
+/** Name ohne Raum und ohne Geräteart, wenn danach noch etwas übrig bleibt. */
+export function short(h: Hass, id: string, area?: string) {
+  const full = label(h, id).trim(), a = h.areas?.[area!]?.name; if (!a) return full;
+  const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), cut = (x: string, w: string) => x.replace(new RegExp(`(^|[\\s,:-])${w}(?=$|[\\s,:-])`, "giu"), " ").replace(/\s+/g, " ").trim();
+  const n = cut(full, esc(a)); if (n === full || !n) return full;
+  const m = dom(id) === "light" ? cut(n, "(licht|lampe|light)") : n; return m || n;
+}
 const dc = (h: Hass, id: string) => attr(h, id).device_class;
 const feat = (h: Hass, id: string, bit: number) => ((attr(h, id).supported_features ?? 0) & bit) !== 0;
 export const dead = (h: Hass, id?: string) => !h.states[id!] || h.states[id!].state === "unavailable";
@@ -15,7 +22,7 @@ const isTemp = (h: Hass, id: string) => dom(id) === "sensor" && dc(h, id) === "t
 export const critical = (h: Hass, id: string) => ["lock", "alarm_control_panel"].includes(dom(id)) || (dom(id) === "cover" && ["garage", "gate", "door"].includes(dc(h, id)));
 
 /** Lampen an Haushaltsgeräten, Uhren oder Kameras sind keine Raumbeleuchtung. */
-function gadget(h: Hass, id: string) {
+export function gadget(h: Hass, id: string) {
   const dev = h.entities?.[id]?.device_id;
   if (!dev) return false;
   let n = 0;
@@ -27,22 +34,30 @@ function gadget(h: Hass, id: string) {
   }
   return n > 2;
 }
+const devOf = (h: Hass, id: string) => h.entities?.[id]?.device_id;
+export const sameDev = (h: Hass, a: string, b: string) => !!devOf(h, a) && devOf(h, a) === devOf(h, b);
+/** Schalter, der einen Bewegungsmelder sperrt. Erkannt am Namen, weil es dafür keine Geräteklasse gibt. */
+export const isGuard = (h: Hass, id: string) => ["switch", "input_boolean"].includes(dom(id)) && /sperre\b|sperren\b|gesperrt|(motion|presence|occupancy|detector)[ _-]?(lock|inhibit|block)/i.test(label(h, id) + " " + id.replace(/_/g, " ")) && !/kinder|child|t[uü]r|door/i.test(label(h, id) + id) && !gadget(h, id);
+/** Leistung am selben Gerät, etwa bei einer Messsteckdose. */
+export const powerOf = (h: Hass, id: string): string | undefined => { const d = devOf(h, id); return d ? Object.keys(h.entities).find((e) => h.entities[e].device_id === d && dom(e) === "sensor" && dc(h, e) === "power" && !h.entities[e].entity_category && !h.entities[e].hidden && !dead(h, e)) : undefined; };
 const hasCamera = (h: Hass, id: string) => {
   const dev = h.entities?.[id]?.device_id;
   return !!dev && Object.values<any>(h.entities).some((e) => e.device_id === dev && dom(e.entity_id) === "camera");
 };
-export interface Room { all: string[]; lights: string[]; covers: string[]; climate?: string; temp?: string; temps: string[]; motion: string[]; windows: string[] }
+export interface Room { all: string[]; lights: string[]; covers: string[]; climate?: string; temp?: string; temps: string[]; hum?: string; co2?: string; fans: string[]; guards: string[]; motion: string[]; windows: string[] }
 const cache = new WeakMap<object, Map<string, Room>>();
 /** Was es in diesem Raum oder an diesem Gerät gibt. Nichts davon wird vorausgesetzt. */
 export function discover(h: Hass, c: Obj): Room {
-  const key = JSON.stringify([c.area, c.entity, c.lights, c.climate, Object.keys(h.states).length]), at = h.entities ?? h.states;
+  const key = JSON.stringify([c.area, c.entity, c.lights, c.climate, c.extra, Object.keys(h.states).length]), at = h.entities ?? h.states;
   let m = cache.get(at); if (!m) cache.set(at, (m = new Map()));
   const hit = m.get(key); if (hit) return hit;
   let all: string[];
   if (c.entity) all = [c.entity];
   else all = c.area ? Object.keys(h.states).filter((id) => areaOf(h, id) === c.area && !h.entities?.[id]?.hidden && !h.entities?.[id]?.entity_category) : [];
+  // Zusätzlich zugeordnete Geräte, die in Home Assistant keinen oder einen anderen Raum haben
+  const extra: string[] = c.entity ? [] : (c.extra ?? []).filter((id: string) => h.states[id]); all = [...all, ...extra.filter((id) => !all.includes(id))];
   const by = (d: string) => all.filter((id) => dom(id) === d);
-  let lights: string[] = c.lights?.length ? c.lights : c.entity ? by("light") : by("light").filter((id) => !gadget(h, id));
+  let lights: string[] = c.lights?.length ? c.lights : c.entity ? by("light") : by("light").filter((id) => extra.includes(id) || !gadget(h, id));
   if (!c.lights?.length && !c.entity) {
     // Eine Gruppe zählt nicht zusätzlich zu ihren Mitgliedern. Liegen diese woanders, bleibt die Gruppe.
     lights = lights.filter((id) => { const m = attr(h, id).entity_id; return !Array.isArray(m) || !m.every((x: string) => lights.includes(x)); });
@@ -55,10 +70,47 @@ export function discover(h: Hass, c: Obj): Room {
   const temp = c.area && set && !isNaN(parseFloat(h.states[set]?.state)) ? set : pool.length === 1 ? pool[0] : mine.length === 1 ? mine[0] : climate && attr(h, climate).current_temperature !== undefined ? climate : undefined;
   // Tür von Backofen oder Spülmaschine ist kein Fenster. Tablets und Türklingeln melden nur Bewegung, wenn es keinen echten Melder gibt.
   const moves = by("binary_sensor").filter((id) => isMotion(h, id) && !hasCamera(h, id)), real = moves.filter((id) => !gadget(h, id));
-  const r = { all, lights, covers, climate, temp, temps, motion: c.entity || !real.length ? moves : real, windows: by("binary_sensor").filter((id) => isWindow(h, id) && (c.entity || dc(h, id) === "window" || !gadget(h, id))) };
+  const val = (k: string) => { const s = by("sensor").filter((id) => dc(h, id) === k && !dead(h, id)), o = s.filter((id) => !gadget(h, id)), p = o.length ? o : s, n = p.filter((id) => an && norm(label(h, id)).includes(an)); return p.length === 1 ? p[0] : n[0] ?? o[0]; };
+  const r = { all, hum: h.areas?.[c.area]?.humidity_entity_id && !dead(h, h.areas[c.area].humidity_entity_id) ? h.areas[c.area].humidity_entity_id : val("humidity"), co2: val("carbon_dioxide"), fans: c.entity ? by("fan") : by("fan").filter((id) => !by("climate").some((k) => sameDev(h, k, id))), guards: all.filter((id) => isGuard(h, id)), lights, covers, climate, temp, temps, motion: c.entity || !real.length ? moves : real, windows: by("binary_sensor").filter((id) => isWindow(h, id) && (c.entity || dc(h, id) === "window" || !gadget(h, id))) };
   // Zustände wie „nicht erreichbar“ können sich ändern, deshalb nur kurz merken
   m.set(key, r); setTimeout(() => m!.delete(key), 5000);
   return r;
+}
+
+/** Alles für das Raumfenster, nach Bereichen sortiert. Bei jedem Gerät zählt nur seine Hauptsache, nicht jeder Einzelschalter. */
+export interface Content { scenes: string[]; lights: string[]; covers: string[]; climates: string[]; motions: string[]; media: string[]; devices: string[]; appliances: string[]; power: string[]; gone: string[] }
+const MAIN = ["vacuum", "lawn_mower", "climate", "humidifier", "fan", "media_player", "lock", "valve", "water_heater", "siren", "alarm_control_panel"];
+export const appliance = (h: Hass, id: string) => /^home_?connect/.test(h.entities?.[id]?.platform ?? "");
+export function contents(h: Hass, r: Room, shown = true): Content {
+  const o: Content = { scenes: [], lights: [], covers: [], climates: [], motions: [], media: [], devices: [], appliances: [], power: [], gone: [] }, groups = new Map<string, string[]>();
+  for (const id of r.all) { const k = devOf(h, id) ?? id; groups.set(k, [...(groups.get(k) ?? []), id]); }
+  const put = (k: keyof Content, id: string) => { const z = dead(h, id) ? "gone" : k; if (!o[z].includes(id)) o[z].push(id); };
+  r.lights.forEach((id) => put("lights", id)); r.covers.forEach((id) => put("covers", id));
+  [r.climate, ...r.all.filter((id) => dom(id) === "climate")].forEach((id) => id && put("climates", id));
+  r.motion.forEach((id) => put("motions", id)); r.guards.forEach((id) => put("motions", id));
+  o.scenes = r.all.filter((id) => dom(id) === "scene" && !dead(h, id));
+  for (const [dev, ids] of groups) {
+    if (ids.some((id) => appliance(h, id))) {
+      // Zwei Integrationen für dasselbe Gerät erkennt man an der Seriennummer
+      const sn = h.devices?.[dev]?.serial_number, twin = sn && o.appliances.some((x) => h.devices?.[devOf(h, x)]?.serial_number === sn), rx = [/power_?state|einschalter|_power$/, /operation|betriebszustand|_status$/];
+      if (!twin) (ids.every((id) => dead(h, id)) ? o.gone : o.appliances).push(ids.find((id) => dom(id) === "switch" && rx[0].test(id)) ?? ids.find((id) => dom(id) === "sensor" && rx[1].test(id)) ?? ids[0]);
+      continue;
+    }
+    const main = ids.filter((id) => MAIN.includes(dom(id)) || (dom(id) === "cover" && critical(h, id)));
+    if (main.length) {
+      const seen = new Set<string>(), ac = main.some((id) => dom(id) === "climate");
+      for (const id of main) { const d = dom(id); if (seen.has(d) || (ac && d !== "climate")) continue; seen.add(d); put(d === "climate" || d === "humidifier" || d === "fan" || d === "water_heater" ? "climates" : d === "media_player" ? "media" : "devices", id); }
+      continue;
+    }
+    const sw = ids.filter((id) => ["switch", "input_boolean"].includes(dom(id)) && !r.guards.includes(id));
+    if (!sw.length || ids.some((id) => ["light", "camera"].includes(dom(id)))) continue;
+    if (sw.length === 1 ? powerOf(h, sw[0]) || !gadget(h, sw[0]) : sw.length <= 4 && !gadget(h, sw[0])) sw.forEach((id) => put("devices", id));
+  }
+  // Verbrauch, der noch bei keinem gezeigten Gerät steht. Geräte mit vielen Leistungswerten sind Wechselrichter oder Zähler.
+  const pw = r.all.filter((id) => dom(id) === "sensor" && dc(h, id) === "power" && !dead(h, id)), n = (id: string) => pw.filter((x) => sameDev(h, x, id)).length;
+  o.power = pw.filter((id) => n(id) < 3 && ![...o.devices, ...o.media].some((d) => sameDev(h, d, id)) && !o.appliances.some((d) => sameDev(h, d, id)));
+  if (!shown) o.gone = [];
+  return o;
 }
 
 // ---------- Funktionen, die ein Regler steuern kann ----------

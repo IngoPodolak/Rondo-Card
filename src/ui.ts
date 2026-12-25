@@ -1,4 +1,13 @@
-import { css } from "lit";
+import { css, nothing } from "lit";
+import { directive, Directive } from "lit/directive.js";
+import type { Obj } from "./config.ts";
+/** Gibt einer Karte ihre Konfiguration, aber nur wenn sie sich geändert hat. */
+class ConfigRef extends Directive {
+  private k = "";
+  render(_c: Obj) { return nothing; }
+  update(p: any, [c]: [Obj]) { const k = JSON.stringify(c); if (k !== this.k) try { p.element.setConfig(JSON.parse(k)); this.k = k; } catch { /* YAML gerade unvollständig */ } return nothing; }
+}
+export const cfgRef = directive(ConfigRef);
 /** Gemeinsames Aussehen von Editor und Einstellungen. */
 export const ui = css`
   :host{display:block;container-type:inline-size;--mdc-icon-size:20px;font-size:14px;line-height:1.4;text-align:left;color-scheme:dark}

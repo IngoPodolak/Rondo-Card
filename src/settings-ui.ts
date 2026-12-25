@@ -33,6 +33,7 @@ export class RondoSettings extends LitElement {
       ${L("Rollladen", this.seg("cover", [["closed", "in Prozent zu"], ["open", "in Prozent offen"]]))}
       ${L("Lamellenwinkel", this.seg("angle", [["deg", "Grad"], ["pct", "Prozent"]]))}
       ${this.v.angle === "deg" ? html`${L("Winkel geschlossen", this.sel("angle0", [-90, -75, 0, 75, 90, 180].map((n) => [n, n + "°"])), "angle0")}${L("Winkel offen", this.sel("angle100", [-90, -75, 0, 75, 90, 180].map((n) => [n, n + "°"])), "angle100")}` : nothing}
+      ${customElements.get("home-connect-card") ? L("Home Connect Card für Klima und Geräte nutzen", html`<button class="tog" role="switch" aria-label=${t("Home Connect Card für Klima und Geräte nutzen")} aria-checked=${this.v.hc_card} @click=${() => this.set("hc_card", !this.v.hc_card)}></button>`) : nothing}
       <h3>${t("Aussehen")}</h3>
       ${L("Stil", this.seg("style", [["auto", "Auto"], ["standard", "Standard"], ["oled", "OLED"], ["glass", "Milchglas"]]))}
       ${settings.look.style === "glass" ? html`${L("Glas", this.seg("glass", [["auto", "Auto"], ["dark", "Dunkel"], ["light", "Hell"]]))}${L("Durchsichtigkeit", this.rng("transparency", 90, "%"), "transparency")}${L("Unschärfe", this.rng("blur", 40, "px"), "blur")}` : nothing}

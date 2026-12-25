@@ -1,15 +1,15 @@
 // Konfiguration: feste Teile, höchstens zwei Ebenen.
 // Fehlt ein Teil, gilt die Automatik. Eine leere Liste heißt ausdrücklich „keine“.
 export type Obj = Record<string, any>;
-export type ListPart = "badge" | "buttons" | "footer";
+export type ListPart = "badge" | "buttons" | "footer" | "popup";
 export type PartName = "tile" | "icon" | "name" | "slider" | ListPart;
 export interface Sel { part: PartName; index?: number }
 export const MAX_BUTTONS = 4;
-export const LISTS: ListPart[] = ["badge", "buttons", "footer"];
+export const LISTS: ListPart[] = ["badge", "buttons", "footer", "popup"];
 export const isList = (p: string): p is ListPart => LISTS.includes(p as ListPart);
 
 /** Feld, das allein als Kurzform (nur Text) geschrieben wird. */
-const SHORT: Record<string, string> = { icon: "icon", slider: "entity", buttons: "entity", badge: "entity", footer: "entity" };
+const SHORT: Record<string, string> = { icon: "icon", slider: "entity", buttons: "entity", badge: "entity", footer: "entity", popup: "entity" };
 export const DEFAULTS: Record<string, Obj> = {
   tile: { size: "row", cover: "global", tap: "global", hold: "global" },
   icon: { color: "auto", tap: "global", hold: "global" },
@@ -17,6 +17,7 @@ export const DEFAULTS: Record<string, Obj> = {
   slider: { mode: "auto" },
   buttons: { tap: "global", hold: "global", show: "auto", state_color: true, confirm: false, visible: "always", color: "auto" },
   footer: { confirm: false, color: "auto" },
+  popup: {},
 };
 const empty = (v: any) => v === undefined || v === null || v === "";
 const same = (a: any, b: any) => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -31,8 +32,8 @@ export function compact(kind: string, o: Obj): any {
 export const expand = (kind: string, v: any): Obj => ({ ...DEFAULTS[kind], ...(typeof v === "string" ? { [SHORT[kind]]: v } : v || {}) });
 export const list = (v: any): any[] | undefined => (v === undefined || v === null ? undefined : Array.isArray(v) ? v : [v]);
 
-const TILE = ["area", "entity", "size", "cover", "shade", "climate", "lights", "tap", "hold"];
-const ORDER = ["type", "kind", "area", "entity", "size", "name", "icon", "badge", "values", "slider", "buttons", "footer", "lights", "climate", "shade", "cover", "tap", "hold"];
+const TILE = ["area", "entity", "size", "cover", "shade", "climate", "lights", "extra", "tap", "hold"];
+const ORDER = ["type", "kind", "area", "entity", "size", "name", "icon", "badge", "values", "slider", "buttons", "footer", "popup", "extra", "lights", "climate", "shade", "cover", "tap", "hold"];
 /** Leere und unbenutzte Felder fallen weg, die Reihenfolge ist immer gleich, Unbekanntes bleibt erhalten. */
 export function tidy(cfg: Obj): Obj {
   const out: Obj = {};

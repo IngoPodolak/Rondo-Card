@@ -12,6 +12,8 @@ Runde Kacheln für Home Assistant. Eine Kachel je Raum oder Gerät, eingerichtet
 - **Gerätekacheln:** Licht mit Weißton und Farbe, Schalter, Ventilator, Rollladen, Jalousie mit Winkel, Thermostat, Schloss, Garagentor, Sensor.
 - **Wischen** dimmt, fährt oder stellt ein. Gesendet wird beim Loslassen.
 - **Kurz und lang drücken** stellst du einmal für alle Kacheln ein. Einzelne Kacheln können abweichen.
+- **Raumfenster:** Szenen, Licht, Beschattung, Klima, Bewegung, Medien, Geräte und Strom an einem Ort, automatisch sortiert und frei umstellbar. Geräte ohne Raum lassen sich im Editor zuordnen.
+- **Klima** mit Betriebsart, Lüfter, Lamellen, Eco und Display. Ist die [Home Connect Card](https://github.com/IngoPodolak/home-connect-card) installiert, öffnet sich ihre Ansicht für Klima und Hausgeräte.
 - **Badges** am Symbol zeigen offene Fenster und Bewegung, nur wo es einen Melder gibt.
 - **Schlösser, Garagentore und Tore fragen immer nach.** Wischen bewegt sie nie.
 - **Stile:** Standard, OLED und Milchglas, jeweils für dunkles und helles Design.

@@ -4,7 +4,7 @@ import type { Hass, Opt } from "./ha.ts";
 export const BASE: Obj = {
   symg_tap: "toggle", symg_hold: "popup", symr_tap: "popup", symr_hold: "toggle", btn_tap: "toggle", btn_hold: "mode", tile_tap: "grow", tile_hold: "popup",
   press: 500, reset: 10, light_tile: "two", light_room: "one", light_color: true, cover: "closed", angle: "deg", angle0: 90, angle100: 0,
-  style: "auto", glass: "auto", transparency: 55, blur: 18, corners: "round",
+  style: "auto", glass: "auto", transparency: 55, blur: 18, corners: "round", hc_card: true,
 };
 export type Scope = "user" | "system";
 class Settings extends EventTarget {
@@ -67,4 +67,13 @@ export function brightBg(el: Element): boolean | undefined {
   };
   im.src = url;
   return undefined;
+}
+
+/** Farbwelt an ein Element schreiben: Stil, Ecken, Animation, Glaswerte. */
+export function applyLook(el: HTMLElement, h: Hass) {
+  const s = settings.all, l = settings.look, dark = h.themes?.darkMode !== false, bright = l.style === "glass" ? (s.glass === "auto" ? brightBg(el) ?? !dark : s.glass === "light") : false;
+  el.setAttribute("look", l.style === "glass" ? (bright ? "glass-light" : "glass") : l.style === "oled" ? "oled" : dark ? "standard" : "light");
+  el.setAttribute("corners", s.corners); el.setAttribute("anim", settings.anim);
+  // Auf Glas bleibt immer so viel Fläche stehen, dass Text lesbar ist
+  el.style.setProperty("--a", String(Math.min(0.95, Math.max(bright ? 0.5 : 0.38, l.alpha)))); el.style.setProperty("--blur", l.blur + "px");
 }

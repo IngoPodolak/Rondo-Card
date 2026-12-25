@@ -12,6 +12,8 @@ Round tiles for Home Assistant. One tile per room or device, set up by tapping a
 - **Device tiles:** light with white tone and color, switch, fan, shutter, blind with slat angle, thermostat, lock, garage door, sensor.
 - **Swipe** across the tile to dim, move or set. The value is sent when you let go.
 - **Tap and hold** are set once for all tiles and can differ on a single tile.
+- **Room window:** scenes, light, shading, climate, motion, media, devices and power in one place, sorted automatically and freely rearrangeable. Devices without a room can be assigned in the editor.
+- **Climate** with mode, fan, swing, eco and display. If the [Home Connect Card](https://github.com/IngoPodolak/home-connect-card) is installed, its view opens for climate and appliances.
 - **Badges** on the icon show open windows and motion, only where there is a sensor.
 - **Locks, garage doors and gates always ask first.** Swiping never moves them.
 - **Looks:** standard, OLED and frosted glass, each for dark and light themes.

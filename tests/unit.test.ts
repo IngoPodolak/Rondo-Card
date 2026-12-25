@@ -1,6 +1,7 @@
 import test from "node:test"; import assert from "node:assert/strict"; import { readFileSync, readdirSync } from "node:fs";
 import { tidy, writePart, move, insert, validate, readPart, list } from "../src/config.ts";
-import { kelvin, critical, fnsOf, toPct, fromPct, angle, discover, badges, isOn, toggle } from "../src/ha.ts";
+import { contents, short, kelvin, critical, fnsOf, toPct, fromPct, angle, discover, badges, isOn, toggle } from "../src/ha.ts";
+import { SECTIONS, effective } from "../src/auto.ts"; const settings = { all: { light_tile: "two", light_room: "one", cover: "closed", light_color: true } };
 import { EN } from "../src/i18n.ts";
 
 const base = { type: "custom:rondo-card", area: "kitchen", slider: "light.ceiling", buttons: ["temperature", "cover.window", "light"] };
@@ -43,6 +44,14 @@ test("Eingetragener Raumfühler ohne Wert wird übergangen", () => {
   const h = house({ "sensor.k": { s: "21", a: { device_class: "temperature" } }, "sensor.old": { s: "unknown", area: null } }); h.areas.a.temperature_entity_id = "sensor.old";
   assert.equal(discover(h, { area: "a" }).temp, "sensor.k");
 });
+test("Raumfenster zeigt je Gerät nur die Hauptsache", () => {
+  const h = house({ "light.a": {}, "vacuum.v": { d: "v" }, "switch.v1": { d: "v" }, "switch.v2": { d: "v" }, "switch.plug": { d: "p" }, "sensor.plug_w": { d: "p", s: "12", a: { device_class: "power" } }, "sensor.p1": { d: "p" }, "sensor.p2": { d: "p" }, "sensor.p3": { d: "p" }, "media_player.tv": { s: "unavailable" }, "climate.ac": { d: "c" }, "lock.ac_child": { d: "c" }, "scene.film": {}, "switch.melder_sperre": { a: { friendly_name: "Melder Sperre" } }, "switch.ac_kindersicherung_sperre": { a: { friendly_name: "Kindersicherung Sperre" } }, "sensor.meter": { s: "300", a: { device_class: "power" } } });
+  const k = contents(h, discover(h, { area: "a" }));
+  assert.deepEqual(k.lights, ["light.a"]); assert.deepEqual(k.devices, ["vacuum.v", "switch.plug", "switch.ac_kindersicherung_sperre"]); assert.deepEqual(k.climates, ["climate.ac"]); assert.deepEqual(k.motions, ["switch.melder_sperre"]); assert.deepEqual(k.power, ["sensor.meter"]); assert.deepEqual(k.gone, ["media_player.tv"]); assert.deepEqual(k.scenes, ["scene.film"]);
+});
+test("Zugeordnete Geräte ohne Raum zählen zum Raum", () => { const h = house({ "climate.ac": { area: null } }); assert.equal(discover(h, { area: "a" }).climate, undefined); assert.equal(discover(h, { area: "a", extra: ["climate.ac"] }).climate, "climate.ac"); });
+test("Kurze Namen im Raum", () => { const n = (id: string, x: string) => short(house({ [id]: { a: { friendly_name: x } } }), id, "a"); assert.equal(n("light.a", "Licht Küche Decke"), "Decke"); assert.equal(n("light.a", "Küche Licht"), "Licht"); assert.equal(n("light.a", "Küche"), "Küche"); assert.equal(n("light.a", "Couch"), "Couch"); assert.equal(n("light.a", "Küchenzeile"), "Küchenzeile"); });
+test("Leeres Raumfenster bleibt leer, fehlende Angabe heißt automatisch", () => { const h = house({}); assert.deepEqual(effective(h, { area: "a", popup: [] }, settings.all).popup, []); assert.equal(effective(h, { area: "a" }, settings.all).popup.length, Object.keys(SECTIONS).length); });
 test("Badges nur bei vorhandenen Meldern, die etwas melden", () => {
   const n = { window: "w", motion: "m" }, h = house({ "binary_sensor.w": { a: { device_class: "window" } }, "binary_sensor.m": { s: "off", a: { device_class: "motion" } } }), c = { area: "a" };
   assert.deepEqual(badges(h, c, discover(h, c), n).map((b) => b.n), ["w"]); assert.deepEqual(badges(h, { ...c, badge: [] }, discover(h, c), n), []); const e = house({}); assert.deepEqual(badges(e, c, discover(e, c), n), []);
@@ -63,6 +72,7 @@ test("Schalten je Geräteart", () => { const h = house({ "light.x": { s: "off" }
 test("Jeder Text ist übersetzt", () => {
   const miss = new Set<string>();
   for (const f of readdirSync("src")) { const s = readFileSync("src/" + f, "utf8"); for (const m of s.matchAll(/\bt\("([^"]+)"\)/g)) if (!(m[1] in EN)) miss.add(m[1]); for (const m of s.matchAll(/\b(?:l|ph|n): "([^"]+)"/g)) if (!(m[1] in EN)) miss.add(m[1]); }
+  for (const [n] of Object.values(SECTIONS)) if (!(n in EN)) miss.add(n);
   assert.deepEqual([...miss], []);
 });
 test("Text erreicht auf jeder Farbfüllung 4,5:1", () => {

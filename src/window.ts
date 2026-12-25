@@ -1,0 +1,134 @@
+// Fenster für Räume und einzelne Geräte. Es besteht aus denselben Kacheln wie das Dashboard, eine zweite Bauart gibt es nicht.
+import { LitElement, html, css, nothing } from "lit";
+import { expand, type Obj } from "./config.ts";
+import * as H from "./ha.ts";
+import type { Hass } from "./ha.ts";
+import { effective, iconOf, SECTIONS, type Eff } from "./auto.ts";
+import { applyLook, settings } from "./settings.ts";
+import { num, setLang, t } from "./i18n.ts";
+import { colors, looks } from "./style.ts";
+import { cfgRef } from "./ui.ts";
+
+const HC = "home-connect-card", OWN = ["light", "cover", "climate", "fan", "humidifier", "media_player", "water_heater"], HCD = ["climate", "humidifier", "vacuum", "lawn_mower"];
+export const useHc = () => settings.all.hc_card !== false && !!customElements.get(HC);
+/** Gibt es für diese Kachel ein eigenes Fenster? Schlösser und Tore bleiben bei der Detailansicht von Home Assistant. */
+export function windowFor(h: Hass, c: Obj): boolean {
+  if (!c.entity) return !!c.area && c.kind !== "section";
+  return !H.critical(h, c.entity) && (OWN.includes(H.dom(c.entity)) || (useHc() && (HCD.includes(H.dom(c.entity)) || H.appliance(h, c.entity))));
+}
+/** Aus einem Fenster heraus wird weitergeblättert, sonst öffnet sich ein neues. */
+export function openWindow(host: HTMLElement & { win?: { hass: Hass } }, c: Obj, h: Hass) {
+  const up = (host.getRootNode() as ShadowRoot).host; if (up instanceof RondoWindow) return up.push(c);
+  const d = document.createElement("dialog"), w = document.createElement("rondo-window") as RondoWindow, root = host.getRootNode();
+  w.hass = h; w.stack = [c]; host.win = w; d.append(w);
+  d.style.cssText = "border:0;padding:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;background:none;overflow:hidden";
+  d.addEventListener("keydown", (e) => e.stopPropagation());
+  d.addEventListener("cancel", (e) => { e.stopPropagation(); if (e.target !== d) return; e.preventDefault(); w.back(); });
+  // Zurück-Taste am Handy schließt das Fenster, nicht das Dashboard
+  let popped = false; const pop = () => { if (!history.state?.rondoWindow) { popped = true; d.close(); } };
+  history.pushState({ ...history.state, rondoWindow: true }, ""); addEventListener("popstate", pop);
+  d.addEventListener("close", (e) => { if (e.target !== d) return; e.stopPropagation(); removeEventListener("popstate", pop); if (host.win === w) host.win = undefined; d.remove(); if (!popped && history.state?.rondoWindow) history.back(); });
+  w.addEventListener("done", () => w.leave(() => d.close()));
+  (root instanceof ShadowRoot ? root : document.body).append(d); d.showModal();
+}
+
+export class RondoWindow extends LitElement {
+  static properties = { hass: { attribute: false }, stack: { state: true }, inline: { type: Boolean, reflect: true }, _gone: { state: true } };
+  declare hass: Hass; declare stack: Obj[]; declare inline: boolean; declare _gone: boolean;
+  private made = new Map<string, any>(); private helpers?: any; private ids: string[] = []; private sw?: { y: number; id: number; dy: number };
+  constructor() { super(); this.stack = []; this._gone = false; }
+  private on = () => this.requestUpdate();
+  connectedCallback() { super.connectedCallback(); settings.addEventListener("change", this.on); }
+  disconnectedCallback() { super.disconnectedCallback(); settings.removeEventListener("change", this.on); this.made.clear(); }
+  push(c: Obj) { this.stack = [...this.stack, c]; this._gone = false; this.updateComplete.then(() => { this.renderRoot.querySelector(".b")?.scrollTo(0, 0); this.renderRoot.querySelector<HTMLElement>("header button")?.focus({ preventScroll: true }); }); }
+  back() { if (this.stack.length > 1) this.stack = this.stack.slice(0, -1); else this.close(); }
+  private close = () => this.dispatchEvent(new Event("done"));
+  leave(run: () => void) { const s = this.renderRoot.querySelector<HTMLElement>(".sheet"); if (settings.anim === "off" || !s?.animate) return run(); s.animate([{}, { transform: "translateY(40px)", opacity: 0 }], { duration: 160, easing: "ease-in", fill: "forwards" }).finished.then(run, run); }
+  willUpdate() { const h = this.hass; if (!h) return; setLang(h); settings.connect(h); applyLook(this, h); }
+
+  private more(entityId: string, view?: string) { this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId, ...(view ? { view } : {}) }, bubbles: true, composed: true })); }
+  private history(ids: string[]) {
+    if (ids.length === 1) return this.more(ids[0], "history");
+    this.close(); setTimeout(() => { history.pushState(null, "", `/history?entity_id=${ids.join(",")}`); window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } })); }, 260);
+  }
+  private rb(icon: string, l: string, run: () => void) { return html`<button class="rb" aria-label=${l} title=${l} @click=${run}><ha-icon .icon=${icon}></ha-icon></button>`; }
+  private sep(k: string, info = "", hist: string[] = [], open?: Obj) {
+    const [n, i] = SECTIONS[k];
+    return html`<div class="sep"><ha-icon .icon=${i}></ha-icon><h3>${t(n)}</h3><i></i>${info ? html`<span>${info}</span>` : nothing}${hist.length ? this.rb("mdi:chart-line", `${t(n)}: ${t("Verlauf")}`, () => this.history(hist)) : nothing}${open ? this.rb("mdi:arrow-expand", `${t(n)}: ${t("Öffnen")}`, () => this.push(open)) : nothing}</div>`;
+  }
+  private tile(c: Obj, area?: string, bare = false, expanded = false) { return html`<rondo-card .hass=${this.hass} .room=${area} ?bare=${bare} .expanded=${expanded || undefined} ${cfgRef(c)}></rondo-card>`; }
+  /** Fremde Karten bleiben bestehen, solange das Fenster offen ist. */
+  private card(c: Obj) {
+    const k = JSON.stringify(c); let el = this.made.get(k);
+    if (!el) {
+      if (c.type === "custom:" + HC && customElements.get(HC)) { el = document.createElement(HC); el.setConfig(c); }
+      else if (this.helpers) el = this.helpers.createCardElement(c);
+      else { (window as any).loadCardHelpers?.().then((x: any) => { this.helpers = x; this.requestUpdate(); }); return nothing; }
+      this.made.set(k, el);
+    }
+    el.hass = this.hass; return el;
+  }
+  /** Home-Connect-Gerät kompakt. Antippen öffnet die große Ansicht im selben Fenster. */
+  private hc(id: string, compact: boolean) {
+    const h = this.hass, base = H.appliance(h, id) ? { device: h.entities[id].device_id, name: h.devices?.[h.entities[id].device_id]?.name_by_user ?? h.devices?.[h.entities[id].device_id]?.name } : { entity: id, name: H.label(h, id) };
+    const el = this.card({ type: "custom:" + HC, ...base, ...(compact ? { layout: "compact", navigation_path: "#" } : {}) });
+    if (compact && el !== nothing) el._navigate = () => this.push({ entity: id });
+    return el;
+  }
+  private dev(id: string, area?: string) { return useHc() && (H.appliance(this.hass, id) || ["humidifier", "vacuum", "lawn_mower"].includes(H.dom(id))) ? this.hc(id, true) : this.tile({ entity: id }, area); }
+
+  // ---------- Raum ----------
+  private room(c: Obj) {
+    const h = this.hass, e: Eff = effective(h, c, settings.all), r = e.r, k = H.contents(h, r), a = c.area, on = k.lights.filter((id) => H.isOn(h, id)).length;
+    const base = { area: a, ...(c.cover ? { cover: c.cover } : {}), ...(c.shade ? { shade: c.shade } : {}) }, watts = [...k.power, ...[...k.devices, ...k.media].map((id) => H.powerOf(h, id)!).filter(Boolean)];
+    const S: Record<string, () => any> = {
+      scenes: () => (k.scenes.length || k.lights.length > 1 ? html`<div class="chips">${k.scenes.map((id) => html`<button class="chip" @click=${() => h.callService("scene", "turn_on", { entity_id: id })}><ha-icon .icon=${iconOf(h, id)}></ha-icon>${H.short(h, id, a)}</button>`)}${k.lights.length ? html`<button class="chip" ?disabled=${!on} @click=${() => h.callService("light", "turn_off", { entity_id: k.lights })}><ha-icon icon="mdi:lightbulb-off-outline"></ha-icon>${t("Licht aus")}</button>` : nothing}</div>` : nothing),
+      lights: () => (k.lights.length ? html`${this.sep("lights", k.lights.length > 1 ? `${on} ${t("von")} ${k.lights.length} ${t("an")}` : "", k.lights)}${k.lights.length > 1 ? html`${this.tile({ ...base, lights: k.lights, footer: ["brightness", "white", "color"] }, a, true)}${k.lights.map((id) => this.tile({ entity: id }, a))}` : this.tile({ entity: k.lights[0], footer: ["brightness", "white", "presets", "color"] }, a, true)}` : nothing),
+      covers: () => (k.covers.length ? html`${this.sep("covers", "", k.covers)}${k.covers.map((id) => this.tile({ entity: id, ...(c.cover ? { cover: c.cover } : {}), ...(c.shade ? { shade: c.shade } : {}), footer: [{ entity: "cover", name: H.short(h, id, a) }, "tilt"] }, a, true))}` : nothing),
+      climates: () => { const cl = k.climates.filter((id) => H.dom(id) === "climate"), rest = k.climates.filter((id) => !cl.includes(id)); return k.climates.length ? html`${this.sep("climates", "", [...cl, r.temp, r.hum].filter((x): x is string => !!x), cl[0] && useHc() ? { entity: cl[0] } : undefined)}${cl.map((id) => this.tile({ entity: id, footer: [{ entity: "climate", name: H.short(h, id, a) }] }, a, true))}${rest.map((id) => this.dev(id, a))}` : nothing; },
+      motions: () => (k.motions.length ? html`${this.sep("motions", "", k.motions.filter((id) => H.dom(id) === "binary_sensor"))}${k.motions.map((id) => this.tile({ entity: id, ...(H.isGuard(h, id) ? { icon: "mdi:motion-sensor-off", name: `${t("Sperre")}: ${H.short(h, id, a).replace(/\s*sperren?\s*/i, " ").trim() || t("Bewegungsmelder")}` } : {}) }, a))}` : nothing),
+      media: () => (k.media.length ? html`${this.sep("media")}${k.media.map((id) => this.tile({ entity: id }, a))}` : nothing),
+      devices: () => (k.devices.length + k.appliances.length ? html`${this.sep("devices")}${k.appliances.map((id) => this.dev(id, a))}${k.devices.map((id) => this.dev(id, a))}` : nothing),
+      power: () => (watts.length ? html`${this.sep("power", `${num(watts.reduce((s, id) => s + +h.states[id].state * (h.states[id].attributes.unit_of_measurement === "kW" ? 1000 : 1), 0), 0)} W`, watts)}${k.power.map((id) => this.tile({ entity: id }, a))}` : nothing),
+    };
+    const out = e.popup.map((raw) => { const b = expand("popup", raw), x = b.card ? this.card(b.card) : S[b.entity] ? S[b.entity]() : h.states[b.entity] ? this.dev(b.entity, a) : nothing; return x === nothing ? nothing : html`<section>${x}</section>`; }), some = out.filter((x) => x !== nothing).length;
+    return html`<div class="b ${some > 3 ? "cols" : ""}">${out}${some ? nothing : html`<p class="mut">${t("In diesem Raum wurde noch nichts gefunden. Über den Editor kannst du Geräte zuordnen.")}</p>`}
+      ${k.gone.length ? html`<section><button class="gone" aria-expanded=${this._gone} @click=${() => (this._gone = !this._gone)}>${k.gone.length} ${t("nicht erreichbar")}<ha-icon icon=${this._gone ? "mdi:chevron-up" : "mdi:chevron-down"}></ha-icon></button>${this._gone ? k.gone.map((id) => this.tile({ entity: id }, a)) : nothing}</section>` : nothing}</div>`;
+  }
+  private info(c: Obj): string {
+    const h = this.hass, r = effective(h, c, settings.all).r, v = (id?: string) => { const x = parseFloat(H.dom(id) === "climate" ? H.attr(h, id).current_temperature : h.states[id!]?.state); return isNaN(x) ? undefined : x; };
+    const a = v(r.temp), b = v(r.hum), d = v(r.co2); return [a === undefined ? "" : `${num(a)} °C`, b === undefined ? "" : `${Math.round(b)} % ${t("Feuchte")}`, d === undefined ? "" : `${Math.round(d)} ppm CO₂`].filter(Boolean).join(", ");
+  }
+  // ---------- Einzelnes Gerät ----------
+  private single(c: Obj) {
+    const h = this.hass, id = c.entity, d = H.dom(id), conf = { ...c, size: undefined, buttons: undefined, footer: d === "light" ? ["brightness", "white", "presets", "color"] : d === "cover" ? ["cover", "tilt"] : d === "climate" ? ["climate"] : undefined };
+    return html`<div class="b"><section>${useHc() && (HCD.includes(d) || H.appliance(h, id)) ? this.hc(id, false) : ["light", "cover", "climate"].includes(d) ? this.tile(conf, undefined, true) : this.tile(conf, undefined, false, true)}</section></div>`;
+  }
+  // Nach unten schieben schließt
+  private down = (e: PointerEvent) => { if (this.inline || e.button || (e.target as HTMLElement).closest("button")) return; this.sw = { y: e.clientY, id: e.pointerId, dy: 0 }; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); };
+  private mv = (e: PointerEvent) => { const s = this.sw; if (!s || s.id !== e.pointerId) return; s.dy = Math.max(0, e.clientY - s.y); this.renderRoot.querySelector<HTMLElement>(".sheet")!.style.transform = `translateY(${s.dy}px)`; };
+  private up = () => { const s = this.sw, el = this.renderRoot.querySelector<HTMLElement>(".sheet")!; this.sw = undefined; if (!s) return; if (s.dy > 90) return this.close(); if (s.dy) el.animate?.([{ transform: el.style.transform }, { transform: "none" }], 180); el.style.transform = ""; };
+  render() {
+    const h = this.hass, c = this.stack.at(-1); if (!h || !c) return nothing;
+    const area = h.areas?.[c.area], id = c.entity, dev = id && H.appliance(h, id) ? h.devices?.[h.entities[id].device_id] : undefined, icon = expand("icon", c.icon).icon ?? (id ? iconOf(h, id) : area?.icon ?? "mdi:home"), name = c.name ?? (dev ? dev.name_by_user ?? dev.name : id ? H.label(h, id) : area?.name) ?? "Rondo", sub = id ? "" : this.info(c), own = id && useHc() && (HCD.includes(H.dom(id)) || H.appliance(h, id));
+    return html`<div class="veil" @click=${this.close}></div><div class="sheet ${id ? "one" : ""}" role="dialog" aria-label=${name}><header @pointerdown=${this.down} @pointermove=${this.mv} @pointerup=${this.up} @pointercancel=${this.up}><span class="grab"></span>
+        ${this.stack.length > 1 ? this.rb("mdi:arrow-left", t("Zurück"), () => this.back()) : own ? nothing : html`<span class="sym"><ha-icon .icon=${icon}></ha-icon></span>`}<div class="tx">${own ? nothing : html`<h2>${name}</h2>`}${sub ? html`<span>${sub}</span>` : nothing}</div>
+        ${id ? this.rb("mdi:chart-line", t("Verlauf"), () => this.more(id, "history")) : nothing}${id ? this.rb("mdi:dots-horizontal", t("HA-Details"), () => this.more(id)) : nothing}${this.inline ? nothing : this.rb("mdi:close", t("Schließen"), this.close)}</header>
+      ${id ? this.single(c) : this.room(c)}</div>`;
+  }
+  static styles = [colors, looks, css`
+    :host{display:block;height:100%;font-size:14px;--mdc-icon-size:21px;--sheet:#0b0c0e;position:relative;-webkit-user-select:none;user-select:none}:host([look=oled]){--sheet:#050506}:host([look=light]){--sheet:#f1f3f6}:host([look=glass]){--sheet:rgba(14,16,22,.74)}:host([look=glass-light]){--sheet:rgba(240,245,250,.84)}
+    ha-icon{display:grid;place-items:center;width:var(--mdc-icon-size);height:var(--mdc-icon-size);flex:none;pointer-events:none}h2,h3,p{margin:0}.mut{color:var(--mut)}
+    .veil{position:absolute;inset:0;background:rgba(0,0,0,.55);animation:fade .25s}@keyframes fade{from{opacity:0}}
+    .sheet{position:absolute;left:0;right:0;bottom:0;margin:0 auto;width:100%;max-width:460px;max-height:92dvh;display:flex;flex-direction:column;background:var(--sheet);border-radius:min(34px,calc(var(--r) + 6px)) min(34px,calc(var(--r) + 6px)) 0 0;box-shadow:inset 0 0 0 1px var(--edge),0 20px 60px rgba(0,0,0,.5);animation:rise .32s cubic-bezier(.2,.85,.2,1);overflow:hidden;container-type:inline-size}@keyframes rise{from{transform:translateY(70px);opacity:0}}
+    :host([look^=glass]) .sheet{-webkit-backdrop-filter:blur(34px) saturate(1.4);backdrop-filter:blur(34px) saturate(1.4)}
+    header{position:relative;display:flex;align-items:center;gap:10px;padding:20px 16px 12px;touch-action:none;flex:none}.grab{position:absolute;left:50%;top:8px;width:38px;height:4px;margin-left:-19px;border-radius:2px;background:var(--line)}
+    .sym,.rb{width:42px;height:42px;border-radius:min(21px,var(--r));display:grid;place-items:center;flex:none;background:var(--btn)}.sym{color:var(--or);background:color-mix(in srgb,var(--or) var(--sym),var(--btn))}
+    .tx{flex:1;min-width:0;line-height:1.3}h2{font-size:19px;font-weight:640;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tx span{font-size:13px;color:var(--mut)}
+    .b{overflow-y:auto;overscroll-behavior:contain;padding:2px 14px calc(22px + env(safe-area-inset-bottom));flex:1;min-height:0}section{display:grid;gap:9px;margin-bottom:16px;grid-template-columns:minmax(0,1fr)}
+    .sep{display:flex;align-items:center;gap:9px;padding:4px 4px 0;--mdc-icon-size:19px}.sep h3{font-size:15px;font-weight:620}.sep i{flex:1;height:1.5px;background:var(--line)}.sep span{font-size:13px;color:var(--mut)}.sep .rb{width:36px;height:36px}
+    .chips{display:flex;gap:7px;flex-wrap:wrap}.chip{height:38px;border-radius:min(19px,var(--r));padding:0 14px;box-shadow:inset 0 0 0 1.5px var(--line);font-size:13.5px;font-weight:560;display:inline-flex;gap:7px;align-items:center;--mdc-icon-size:17px}.chip:active{background:var(--btn)}.chip:disabled{opacity:.45;cursor:default}
+    .gone{color:var(--mut);display:flex;gap:6px;align-items:center;justify-content:center;min-height:40px;font-size:13px}
+    @media(min-width:760px){.veil+.sheet{bottom:auto;top:50%;transform:translateY(-50%);border-radius:min(34px,calc(var(--r) + 6px));animation:fade .25s}.grab{display:none}header{touch-action:auto}.sheet:has(.cols){max-width:900px}.cols{columns:2;column-gap:18px}.cols section{break-inside:avoid}.sheet.one{max-width:520px}}
+    :host([inline]){height:auto}:host([inline]) .veil{display:none}:host([inline]) .sheet{position:static;transform:none!important;max-height:none;max-width:none;animation:none;border-radius:var(--r);box-shadow:inset 0 0 0 1px var(--edge)}:host([inline]) .cols{columns:1}:host([inline]) .grab{display:none}`];
+}
