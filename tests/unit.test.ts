@@ -1,7 +1,7 @@
 import test from "node:test"; import assert from "node:assert/strict"; import { readFileSync, readdirSync } from "node:fs";
 import { tidy, writePart, move, insert, validate, readPart, list } from "../src/config.ts";
 import { contents, short, kelvin, critical, fnsOf, toPct, fromPct, angle, discover, badges, isOn, toggle } from "../src/ha.ts";
-import { SECTIONS, effective } from "../src/auto.ts"; const settings = { all: { light_tile: "two", light_room: "one", cover: "closed", light_color: true } };
+import { SECTIONS, effective, palette, target } from "../src/auto.ts"; const settings = { all: { light_tile: "two", light_room: "one", cover: "closed", light_color: true } };
 import { live, merged } from "../src/config.ts"; import { locked, lockEnd, raw, write, setLock, outletOn, STEPS } from "../src/ha.ts";
 import { EN } from "../src/i18n.ts";
 
@@ -143,3 +143,32 @@ test("Abgewählte Geräte fehlen in Gewerken und bei „Alle Räume“", () => {
   const h = house({ "cover.a": { a: { supported_features: 15 } }, "cover.far": { area: null, a: { supported_features: 15 } } } as any); const all = () => P.targets(h, "cover").flatMap((x) => x.entities);
   assert.ok(all().includes("cover.a")); assert.ok(!P.targets(h, "cover", ["cover.a"]).flatMap((x) => x.entities).includes("cover.a")); live.hide = ["cover.a"]; assert.ok(!all().includes("cover.a")); live.hide = [];
 });
+import { settings as real } from "../src/settings.ts";
+import { LAMPS, lampAuto, lampIcon } from "../src/lamp.ts";
+test("Art der Leuchte steht im Namen", () => {
+  const k = (n: string, a: any = {}) => lampAuto(house({ "light.x": { a: { friendly_name: n, ...a } } }), "light.x");
+  for (const [n, w] of [["Licht Küche Decke  ", "ceiling"], ["Deckenspots Flur", "spot"], ["Wohnzimmer Wand", "wall"], ["Indirekte Beleuchtung", "indirect"], ["Voute Bad", "cove"], ["LED Stripe TV", "strip"], ["Deckenfluter", "floor"], ["Esstisch", "pendant"], ["Nachttischlampe", "table"], ["Bedroom Ceiling", "ceiling"], ["Deckenventilator", "fan"], ["Couch", "bulb"], ["Alle Lichter", "group"], ["Haustür", "outdoor"], ["Schreibtischlampe", "table"]]) assert.equal(k(n), w, n);
+  assert.equal(k("Wohnzimmer", { entity_id: ["light.a", "light.b"] }), "group");
+});
+test("Symbol: eigene Wahl vor Home Assistant vor Name, mehrere Lampen zusammen", () => {
+  const h = house({ "light.d": { a: { friendly_name: "Decke" } }, "light.i": { a: { friendly_name: "Decke", icon: "mdi:track-light" } }, "light.g": { a: { friendly_name: "Decke", icon: "mdi:lightbulb" } } });
+  assert.equal(lampIcon(h, ["light.d"]), "mdi:ceiling-light"); assert.equal(lampIcon(h, ["light.d"], false), "mdi:ceiling-light-outline"); assert.equal(lampIcon(h, ["light.i"]), "mdi:track-light"); assert.equal(lampIcon(h, ["light.g"]), "mdi:ceiling-light"); assert.equal(lampIcon(h, ["light.d", "light.i"]), LAMPS.group[1]);
+  real.data.system = { lamps: { "light.i": "spot" } }; assert.equal(lampIcon(h, ["light.i"]), "mdi:light-recessed"); real.data.system = {};
+});
+test("Räume mit Sperre haben sie von selbst als Knopf", () => {
+  const L = { "light.d": { a: { supported_color_modes: ["brightness"] } } }, b = (x: any) => effective(house({ ...L, ...x }), { area: "a" }, settings.all).buttons;
+  assert.deepEqual(b({}), ["light"]); assert.deepEqual(b({ "switch.licht_sperre": { s: "off", a: { friendly_name: "Licht Sperre" } } }), ["motion", "light"]); assert.deepEqual(b({ "switch.licht_sperre": { s: "unavailable", a: { friendly_name: "Licht Sperre" } } }), ["light"]);
+});
+import { facts, rainText, windDir } from "../src/wx.ts";
+test("Wetter: Regen in Worten und nur gelieferte Messwerte", () => {
+  const n = new Date(); n.setMinutes(0, 0, 0); const F = (p: number[]) => p.map((x, i) => ({ datetime: new Date(+n + i * 36e5).toISOString(), precipitation: x, condition: x ? "rainy" : "cloudy" })), at = (i: number) => new Date(+n + i * 36e5).getHours();
+  assert.equal(rainText(F([0, 0, 0.4, 1])), `Regen ab ${at(2)} Uhr`); assert.equal(rainText(F([0.4, 1, 0])), `Regen bis ${at(2)} Uhr`); assert.equal(rainText(F([0, 0])), "24 Stunden trocken"); assert.equal(rainText([]), "");
+  assert.equal(windDir(233), "Südwest"); assert.deepEqual(facts(house({ "weather.x": { s: "cloudy", a: { humidity: 92, wind_speed: 11.5, wind_speed_unit: "km/h" } } }), "weather.x").map((x) => x[0]), ["Feuchte", "Wind"]);
+});
+test("Mediaplayer zeigt nur, was er kann", () => {
+  const e = (s: string, a: any) => { const x = effective(house({ "media_player.x": { s, a } }), { entity: "media_player.x" }, settings.all); return [x.buttons, x.footer]; };
+  assert.deepEqual(e("playing", { supported_features: 1 + 4 + 16 + 32 + 256, media_title: "A" }), [["prev", "play", "next"], ["now", "volume", "power"]]); assert.deepEqual(e("off", { supported_features: 1 + 128 + 4 }), [["power"], []]);
+  assert.deepEqual(e("on", { supported_features: 16384 + 1024 + 256 + 2048, source_list: ["a", "b"] }), [["play", "power"], ["volume", "source"]]); assert.deepEqual(e("unavailable", { supported_features: 0 }), [["power"], []]);
+});
+test("Ohne Raumregler gibt es keinen Temperaturknopf", () => { const h = house({ "sensor.t": { s: "21", a: { device_class: "temperature" } }, "light.d": { a: {} } }), c = { area: "a" }; assert.ok(!palette(h, c, effective(h, c, settings.all)).word.includes("temperature")); });
+test("Die Sperre als einzelner Knopf ist dieselbe wie im Raum", () => { const h = house({ "light.d": { a: {} }, "switch.licht_sperre": { s: "on", a: { friendly_name: "Licht Sperre" } } }), c = { area: "a" }, x = effective(h, c, settings.all); assert.equal(target(h, c, x.r, x.o, "switch.licht_sperre").word, "motion"); });

@@ -6,10 +6,11 @@ import { RondoExtra } from "./extra.ts";
 import { RondoPlan } from "./plan-view.ts";
 import { RondoTherm, RondoThermSetup } from "./therm.ts";
 import { RondoTrade } from "./trade.ts";
+import { RondoWeather } from "./weather.ts";
 import { t, setLang } from "./i18n.ts";
 import pkg from "../package.json";
 const def = (n: string, c: CustomElementConstructor) => { if (!customElements.get(n)) customElements.define(n, c); };
-def("rondo-card", RondoCard); def("rondo-window", RondoWindow); def("rondo-extra", RondoExtra); def("rondo-plan", RondoPlan); def("rondo-therm", RondoTherm); def("rondo-therm-setup", RondoThermSetup); def("rondo-trade", RondoTrade); def("rondo-editor", RondoEditor as any); def("rondo-card-editor", RondoCardEditor); def("rondo-cards", RondoCards); def("rondo-settings", RondoSettings); def("rondo-settings-card", RondoSettingsCard);
+def("rondo-card", RondoCard); def("rondo-window", RondoWindow); def("rondo-extra", RondoExtra); def("rondo-plan", RondoPlan); def("rondo-therm", RondoTherm); def("rondo-therm-setup", RondoThermSetup); def("rondo-trade", RondoTrade); def("rondo-weather", RondoWeather); def("rondo-editor", RondoEditor as any); def("rondo-card-editor", RondoCardEditor); def("rondo-cards", RondoCards); def("rondo-settings", RondoSettings); def("rondo-settings-card", RondoSettingsCard);
 setLang({ language: document.documentElement.lang || navigator.language });
 ((window as any).customCards ??= []).push(
   { type: "rondo-card", name: "Rondo", description: t("Raum oder Gerät wählen"), preview: false, documentationURL: "https://github.com/IngoPodolak/Rondo-Card" },

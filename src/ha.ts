@@ -159,7 +159,7 @@ export function contents(h: Hass, r: Room, shown = true): Content {
 }
 
 // ---------- Funktionen, die ein Regler steuern kann ----------
-export type FnId = "bri" | "white" | "hue" | "pos" | "tilt" | "temp" | "hum" | "fan" | "vol" | "lock" | "num";
+export type FnId = "bri" | "white" | "hue" | "pos" | "tilt" | "temp" | "hum" | "fan" | "vol" | "lock" | "num" | "seek";
 export interface Fn { id: FnId; ids: string[]; inv?: boolean }
 export interface Opt { cover: "closed" | "open"; angle: "deg" | "pct"; angle0: number; angle100: number; shade?: string; lightColor: boolean }
 const RGB = ["hs", "rgb", "rgbw", "rgbww", "xy"];
@@ -209,6 +209,7 @@ export const range = (h: Hass, f: Fn): [number, number, number] => {
   if (f.id === "white") return [Math.min(...f.ids.map((i) => attr(h, i).min_color_temp_kelvin ?? 2200)), Math.max(...f.ids.map((i) => attr(h, i).max_color_temp_kelvin ?? 6500)), 50];
   if (f.id === "temp") return [a.min_temp ?? 7, a.max_temp ?? 35, a.target_temp_step ?? (h.config?.unit_system?.temperature === "°F" ? 1 : 0.5)];
   if (f.id === "hum") return [a.min_humidity ?? 0, a.max_humidity ?? 100, a.target_humidity_step ?? 1];
+  if (f.id === "seek") return [0, a.media_duration || 1, 1];
   if (f.id === "lock") return [0, STEPS.length - 1, 1];
   if (f.id === "num") return [a.min ?? 0, a.max ?? 100, a.step ?? 1];
   if (f.id === "fan") return [0, 100, a.percentage_step ?? 1];
@@ -228,6 +229,7 @@ export function raw(h: Hass, f: Fn): number {
     case "fan": return on.length ? A("percentage", on) : 0;
     case "vol": return Math.round(A("volume_level") * 100);
     case "num": return parseFloat(h.states[f.ids[0]]?.state);
+    case "seek": { const a = attr(h, f.ids[0]), p = +a.media_position || 0; return Math.min(a.media_duration || p, h.states[f.ids[0]]?.state === "playing" && a.media_position_updated_at ? p + Math.max(0, (Date.now() - +new Date(a.media_position_updated_at)) / 1000) : p); }
     case "lock": {
       if (!f.ids.some((id) => locked(h, id, f.inv))) return 0;
       const end = lockEnd(h, f.ids, f.inv); if (!end) return STEPS.length - 1;
@@ -265,6 +267,7 @@ export function write(h: Hass, f: Fn, v: number) {
     case "temp": return h.callService(dom(f.ids[0]), "set_temperature", { ...e, temperature: v });
     case "hum": return h.callService("humidifier", "set_humidity", { ...e, humidity: v });
     case "fan": return h.callService("fan", "set_percentage", { ...e, percentage: Math.round(v) });
+    case "seek": return h.callService("media_player", "media_seek", { ...e, seek_position: Math.round(v) });
     case "vol": return h.callService("media_player", "volume_set", { ...e, volume_level: v / 100 });
   }
 }
@@ -282,6 +285,11 @@ export function toggle(h: Hass, ids: string[]): boolean {
   if (["switch", "fan", "input_boolean", "humidifier", "script", "automation", "siren", "valve", "water_heater", "remote", "group"].includes(d)) return go("homeassistant", "toggle");
   return false;
 }
+/** Was ein Mediaplayer kann, nach den Merkmalen von Home Assistant. */
+export function player(h: Hass, id: string) {
+  const a = attr(h, id), s = h.states[id]?.state, F = (b: number) => feat(h, id, b), on = !dead(h, id) && !["off", "standby"].includes(s), run = F(1) || F(16384) || F(4096);
+  return { on, playing: s === "playing" || s === "buffering", title: a.media_title as string | undefined, by: (a.media_artist ?? a.media_series_title ?? a.media_album_name ?? a.media_channel) as string | undefined, play: on && run, prev: on && F(16), next: on && F(32), power: F(128) || F(256), seek: on && F(2) && a.media_duration > 0, vol: on && F(4), step: on && (F(1024) || F(4)), mute: on && F(8), source: on && F(2048) && a.source_list?.length > 1, sound: on && F(65536) && a.sound_mode_list?.length > 1 };
+}
 export const canStop = (h: Hass, ids: string[]) => ids.some((id) => feat(h, id, 8));
 
 export interface Badge { icon: string; c: string; n: string }
@@ -290,7 +298,7 @@ export function badges(h: Hass, c: Obj, r: Room, names: Record<string, string>):
   const items = list(c.badge) ?? (c.kind || c.entity ? [] : ["window", "motion"]), out: Badge[] = [];
   for (const raw of items) {
     const b = expand("badge", raw), word = b.entity === "window" || b.entity === "motion";
-    if (b.entity === "motion" && guarded(h, r)) { out.push({ icon: "mdi:motion-sensor-off", c: "red", n: names.locked ?? "" }); continue; }
+    if (b.entity === "motion" && guarded(h, r)) { out.push({ icon: "mdi:lock", c: "red", n: names.locked ?? "" }); continue; }
     const ids: string[] = b.entity === "window" ? r.windows : b.entity === "motion" ? r.motion : [b.entity];
     const hit = ids.filter((id) => (b.state === "auto" ? isOn(h, id) && !dead(h, id) : h.states[id]?.state === b.state));
     if (!hit.length) continue;

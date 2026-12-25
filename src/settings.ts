@@ -44,7 +44,7 @@ class Settings extends EventTarget {
     return { style: a.style === "auto" ? "standard" : a.style, alpha: (100 - a.transparency) / 100, blur: a.blur };
   }
 }
-export const settings: Settings = ((window as any).__rondoSettings ??= new Settings());
+export const settings: Settings = ((globalThis as any).__rondoSettings ??= new Settings());
 
 // ---------- Hell oder dunkel aus dem Hintergrundbild erkennen ----------
 const lum = (r: number, g: number, b: number) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;

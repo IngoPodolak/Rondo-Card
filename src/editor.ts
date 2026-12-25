@@ -9,6 +9,7 @@ import { cardOf, cardsOf, loadHelpers } from "./foreign.ts";
 import { root } from "./extra.ts";
 import { openings, TRADES } from "./trade.ts";
 import { targets } from "./plan.ts";
+import { LAMPS, lampAuto, lampSet } from "./lamp.ts";
 import { PARTS, fields, type Field } from "./fields.ts";
 import { settings } from "./settings.ts";
 import { openSettings } from "./settings-ui.ts";
@@ -69,7 +70,7 @@ export class RondoEditor extends LitElement {
   }
   private partName(s: Sel) { return s.part === "tile" ? t("Kachel") : s.index !== undefined && isList(s.part) && this.items(s.part)[s.index] !== undefined ? this.meta(s.part, this.items(s.part)[s.index]).n : t(PARTS.find((p) => p.p === s.part)!.n); }
   private get tile() { const c = this.c; return c.name ?? (c.kind && !c.area ? t(KIND[c.kind] ?? "Kachel") : c.entity ? label(this.h, c.entity) : this.h.areas?.[c.area]?.name) ?? t(c.kind === "section" ? "Abschnitt" : "Kachel"); }
-  private get parts() { const k = this.c.kind; return k === "nav" || k === "chips" ? PARTS.filter((p) => p.p === "items") : KINDS.includes(k) ? [] : this.c.kind === "section" ? PARTS.filter((p) => p.p === "icon" || p.p === "name") : PARTS.filter((p) => p.p !== "items" && !(this.c.entity && p.p === "popup")); }
+  private get parts() { const k = this.c.kind; return k === "nav" || k === "chips" ? PARTS.filter((p) => p.p === "items") : KINDS.includes(k) || (!k && dom(this.c.entity) === "weather") ? [] : this.c.kind === "section" ? PARTS.filter((p) => p.p === "icon" || p.p === "name") : PARTS.filter((p) => p.p !== "items" && !(this.c.entity && p.p === "popup")); }
   private say(m: string) { this._msg = t(m); clearTimeout(this.mt); this.mt = setTimeout(() => (this._msg = undefined), 4500); }
 
   // ---------- Ziehen: sortieren, hinzufügen, entfernen, verschieben ----------
@@ -232,6 +233,11 @@ export class RondoEditor extends LitElement {
       case "toggle": return html`<button class="tog" role="switch" aria-checked=${f.lock || !!cur} ?disabled=${f.lock} aria-label=${t(f.l)} @click=${() => set(!cur)}></button>`;
       case "color": return html`<div class="cols" role="group" aria-label=${t(f.l)}>${f.o!.map((o) => html`<button class="dot ${o[0]}" title=${t(o[1])} aria-label=${t(o[1])} aria-pressed=${o[0] === cur} @click=${() => set(o[0])}></button>`)}</div>`;
       case "lamps": { const all = Object.keys(this.h.states).filter((id) => dom(id) === "light" && areaOf(this.h, id) === this.c.area), on = new Set(this.e.r.lights); return html`<div class="chipr full">${all.map((id) => html`<button class="chip" aria-pressed=${on.has(id)} @click=${() => { on.has(id) ? on.delete(id) : on.add(id); set([...on]); }}>${label(this.h, id)}</button>`)}</div>`; }
+      case "kinds": {
+        // Gilt für die Lampe selbst, also auf jeder Kachel und allen Dashboards
+        const h = this.h, ids = this.c.entity ? [this.c.entity as string] : [...new Set([...contents(h, discover(h, this.c)).lights, ...this.e.r.lights])], all = settings.all.lamps ?? {};
+        return ids.length ? html`<div class="full kinds">${ids.map((id) => html`<label><ha-icon .icon=${iconOf(h, id)}></ha-icon><span>${label(h, id)}</span><select aria-label="${t("Art der Leuchte")}: ${label(h, id)}" @change=${(e: any) => { const n = { ...all }; if (e.target.value) n[id] = e.target.value; else delete n[id]; settings.set(this.store.hass, "system", "lamps", Object.keys(n).length ? n : undefined); }}><option value="" ?selected=${!lampSet(id)}>${t("Automatisch")}: ${h.entities?.[id]?.icon ? t("Symbol aus Home Assistant") : t(LAMPS[lampAuto(h, id)][0])}</option>${Object.entries(LAMPS).map(([k, x]) => html`<option value=${k} ?selected=${lampSet(id) === k}>${t(x[0])}</option>`)}</select></label>`)}<p class="mut">${t("Rondo erkennt die Art am Namen. Deine Auswahl gilt überall in Rondo.")}</p></div>` : html`<p class="mut">${t("Hier gibt es keine Lampen.")}</p>`;
+      }
       case "hide": {
         const h = this.h, off: string[] = cur ?? [], k = contents(h, discover(h, { ...this.c, hide: undefined })), ids = [...new Set([...(this.c.kind === "trade" ? (this.c.trade === "open" ? openings(h).map((x) => x.id) : targets(h, this.c.trade).flatMap((x) => x.entities)) : []), ...k.lights, ...k.covers, ...k.climates, ...k.motions, ...k.media, ...k.appliances, ...k.devices, ...k.power, ...k.gone, ...off.filter((id) => h.states[id])])];
         return html`<div class="chipr full">${ids.map((id) => html`<button class="chip" aria-pressed=${!off.includes(id)} @click=${() => { const n = off.includes(id) ? off.filter((x) => x !== id) : [...off, id]; set(n.length ? n : undefined); }}><ha-icon .icon=${off.includes(id) ? "mdi:eye-off-outline" : iconOf(h, id)}></ha-icon>${label(h, id)}</button>`)}</div>`;
@@ -321,6 +327,7 @@ export class RondoEditor extends LitElement {
     .shelf{margin-top:20px}.shelf input{width:100%;margin:10px 0}.pal{touch-action:pan-y;cursor:grab;-webkit-user-select:none;user-select:none}.pal ha-icon:last-child{color:var(--bl)}
     .set{padding:16px 18px}.set header{display:flex;gap:12px;align-items:center;margin-bottom:8px}.bigi{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--bl) 26%,#26272b);color:var(--bl);flex:none}
     .full{flex:1 1 100%;padding-bottom:6px}
+    .kinds{display:grid;gap:8px}.kinds label{display:flex;align-items:center;gap:10px;--mdc-icon-size:22px}.kinds span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.kinds select{width:52%;flex:none}
     .share{display:flex;gap:12px;margin-top:16px;padding:12px 14px;border-radius:18px;background:color-mix(in srgb,var(--or) 14%,transparent);--mdc-icon-size:22px}.share.same{background:#222328}.share .chipr{margin-top:8px}.share .chipr:empty{display:none}.f>input.wide,input.wide{width:100%;flex:1 1 100%}.shelf h4{margin-top:14px}.shelf h4+.chipr{margin-top:8px}
     .cols{display:flex;gap:7px;flex-wrap:wrap}.dot{width:32px;height:32px;border-radius:50%;background:var(--k);border:3px solid #17181b}.dot[aria-pressed=true]{box-shadow:0 0 0 2px var(--ink)}
     .auto{--k:conic-gradient(#ffc447,#ff8c3c,#b79cff,#5ba4fc,#62d18c,#ffc447)}.orange{--k:var(--or)}.yellow{--k:var(--ye)}.green{--k:var(--gr)}.teal{--k:var(--te)}.sky{--k:var(--cy)}.blue{--k:var(--bl)}.violet{--k:var(--pu)}.red{--k:var(--re)}

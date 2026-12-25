@@ -23,6 +23,9 @@ Round tiles for Home Assistant. One tile per room or device, set up by tapping a
 - **Price limit:** a heating schedule can switch off above an electricity price you choose, for one room or several at once. When electricity gets cheaper it carries on by itself.
 - **Room thermostat** joins several heating and cooling devices of a room into one. Rondo decides which device works, and heating and cooling never run at the same time.
 - **Trade tiles** for heating, shading, light, and windows and doors in the whole house, with home, away, night and holiday.
+- **Light symbols** show what kind of light it is. Rondo reads ceiling, spot, wall, cove, indirect, strip and more from the name, and several lights together have their own symbol. You can change it for every lamp.
+- **Weather:** animated tile with a chart for temperature, rain and wind. The window shows readings, hours, days and the sun. You can add your own cards, for example a rain radar. They only load while the window is open.
+- **Media player:** title, position, volume, source and sound mode, each only if the device supports it.
 - **Lock motion detectors** for 30 minutes, 2 hours, until tomorrow or permanently, with a switch, a helper or an automation.
 - **Navigation bar, button row and free windows.** A free window holds any card and can open by itself, for example when the doorbell rings. Any other card opens it by navigating to `#short-name`.
 - **Room beside the list** for tablet and desktop. If the screen is too narrow, the room opens as a pop-up.

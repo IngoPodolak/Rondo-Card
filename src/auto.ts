@@ -1,18 +1,22 @@
 // Automatik: schlägt für jeden Raum und jedes Gerät genau das vor, was vorhanden ist.
 import { MAX_BUTTONS, expand, list, live, type Obj } from "./config.ts";
-import { areaOf, attr, canStop, critical, discover, dom, fnsOf, guarded, label, type Fn, type Hass, type Opt, powerOf, type Room } from "./ha.ts";
+import { player, isGuard, isOn, areaOf, attr, canStop, critical, dead, discover, dom, fnsOf, guarded, label, type Fn, type Hass, type Opt, powerOf, type Room } from "./ha.ts";
 import { t } from "./i18n.ts";
+import { lampIcon } from "./lamp.ts";
 import { canPlan, planFor } from "./plan.ts";
 
 export const optOf = (c: Obj, s: Obj): Opt => ({ ...(s as any), cover: c.cover && c.cover !== "global" ? c.cover : s.cover, shade: c.shade, lightColor: s.light_color });
-export const WORDS = ["light", "cover", "temperature", "color", "power", "up", "stop", "down", "minus", "plus", "brightness", "white", "presets", "tilt", "lamps", "climate", "hvac", "fanmode", "motion", "plan"];
+export const WORDS = ["light", "cover", "temperature", "color", "power", "up", "stop", "down", "minus", "plus", "brightness", "white", "presets", "tilt", "lamps", "climate", "hvac", "fanmode", "motion", "plan", "prev", "play", "next", "now", "seek", "volume", "source", "sound"];
 /** Bereiche des Raumfensters. */
 export const SECTIONS: Record<string, [string, string]> = { scenes: ["Szenen", "mdi:palette-outline"], lights: ["Licht", "mdi:lightbulb"], covers: ["Beschattung", "mdi:window-shutter"], climates: ["Klima", "mdi:thermometer"], motions: ["Bewegung", "mdi:motion-sensor"], media: ["Medien", "mdi:speaker"], devices: ["Geräte", "mdi:devices"], power: ["Strom", "mdi:flash"] };
 export interface Target { word: string; ids: string[]; fns: Fn[]; icon: string; name: string }
 const ICON: Obj = { light: "mdi:lightbulb", cover: "mdi:window-shutter", climate: "mdi:thermostat", fan: "mdi:fan", switch: "mdi:power-socket-eu", lock: "mdi:lock", media_player: "mdi:speaker", scene: "mdi:palette-outline", script: "mdi:script-text-outline", button: "mdi:gesture-tap-button", input_button: "mdi:gesture-tap-button", humidifier: "mdi:air-humidifier", water_heater: "mdi:water-boiler", vacuum: "mdi:robot-vacuum", lawn_mower: "mdi:robot-mower", input_boolean: "mdi:toggle-switch-outline", automation: "mdi:robot", number: "mdi:tune-variant", input_number: "mdi:tune-variant", select: "mdi:format-list-bulleted", input_select: "mdi:format-list-bulleted", zone: "mdi:home-account", person: "mdi:account", weather: "mdi:weather-partly-cloudy", event: "mdi:bell-ring-outline", sensor: "mdi:eye", binary_sensor: "mdi:checkbox-blank-circle-outline", alarm_control_panel: "mdi:shield-home" };
 const SENSOR: Obj = { temperature: "mdi:thermometer", humidity: "mdi:water-percent", power: "mdi:flash", energy: "mdi:lightning-bolt", battery: "mdi:battery", illuminance: "mdi:brightness-5", carbon_dioxide: "mdi:molecule-co2" };
 const BIN: Obj = { motion: "mdi:motion-sensor", occupancy: "mdi:motion-sensor", presence: "mdi:motion-sensor", window: "mdi:window-closed-variant", door: "mdi:door", moisture: "mdi:water-alert", smoke: "mdi:smoke-detector" };
-export const iconOf = (h: Hass, id: string) => attr(h, id).icon ?? h.entities?.[id]?.icon ?? (dom(id) === "cover" ? ({ blind: "mdi:blinds-horizontal", curtain: "mdi:curtains", garage: "mdi:garage", awning: "mdi:awning-outline", gate: "mdi:gate" } as Obj)[attr(h, id).device_class] ?? ICON.cover : dom(id) === "sensor" ? SENSOR[attr(h, id).device_class] ?? ICON.sensor : dom(id) === "binary_sensor" ? BIN[attr(h, id).device_class] ?? ICON.binary_sensor : ICON[dom(id)] ?? "mdi:shape");
+/** Eine Sperre zeigt am Symbol, ob sie greift, nicht nur an der Farbe. */
+export const LOCK = ["mdi:lightbulb-auto-outline", "mdi:lock"];
+const guardIcon = (h: Hass, id: string) => (["switch", "input_boolean"].includes(dom(id)) && (h.states[id]?.attributes.demo_guard || isGuard(h, id)) ? LOCK[+isOn(h, id)] : undefined);
+export const iconOf = (h: Hass, id: string): string => dom(id) === "light" ? lampIcon(h, [id]) : guardIcon(h, id) ?? attr(h, id).icon ?? h.entities?.[id]?.icon ?? (dom(id) === "cover" ? ({ blind: "mdi:blinds-horizontal", curtain: "mdi:curtains", garage: "mdi:garage", awning: "mdi:awning-outline", gate: "mdi:gate" } as Obj)[attr(h, id).device_class] ?? ICON.cover : dom(id) === "sensor" ? SENSOR[attr(h, id).device_class] ?? ICON.sensor : dom(id) === "binary_sensor" ? BIN[attr(h, id).device_class] ?? ICON.binary_sensor : ICON[dom(id)] ?? "mdi:shape");
 
 export const hvacIcon = (m?: string) => ({ off: "mdi:power", cool: "mdi:snowflake", heat: "mdi:fire", dry: "mdi:water-percent", fan_only: "mdi:fan", heat_cool: "mdi:autorenew", auto: "mdi:thermostat-auto" } as Obj)[m ?? ""] ?? "mdi:thermostat";
 export const hvacColor = (m?: string) => ({ cool: "#4fb7ff", heat: "var(--or)", dry: "var(--te)", fan_only: "#a0b4c8", heat_cool: "var(--pu)", auto: "var(--pu)" } as Obj)[m ?? ""] ?? "var(--or)";
@@ -23,8 +27,19 @@ export const primary = (c: Obj, r: Room): string[] => (c.entity ? [c.entity] : r
 export function target(h: Hass, c: Obj, r: Room, o: Opt, entity: string): Target {
   const L = r.lights, C = r.covers, P = primary(c, r), only = (ids: string[], ...f: string[]) => fnsOf(h, ids, o).filter((x) => f.includes(x.id));
   const w = (ids: string[], fns: Fn[], icon: string, name: string): Target => ({ word: entity, ids, fns, icon, name: t(name) });
+  // Die Sperre des Raums verhält sich überall gleich, auch als einzeln eingebauter Knopf
+  if (!c.entity && r.guards.includes(entity)) return { ...target(h, c, r, o, "motion"), name: label(h, entity) };
+  const M = c.entity && dom(c.entity) === "media_player" ? [c.entity] : [];
   switch (entity) {
-    case "light": return w(L, fnsOf(h, L, o), "mdi:lightbulb", "Licht");
+    case "prev": return w(M, [], "mdi:skip-previous", "Zurück");
+    case "next": return w(M, [], "mdi:skip-next", "Weiter");
+    case "play": return w(M, [], M[0] && player(h, M[0]).playing ? "mdi:pause" : "mdi:play", "Wiedergabe");
+    case "now": return w(M, [], "mdi:music-note", "Was gerade läuft");
+    case "seek": return w(M, M[0] && player(h, M[0]).seek ? [{ id: "seek", ids: M }] : [], "mdi:progress-clock", "Stelle im Titel");
+    case "volume": return w(M, fnsOf(h, M, o), "mdi:volume-high", "Lautstärke");
+    case "source": return w(M, [], "mdi:import", "Quelle");
+    case "sound": return w(M, [], "mdi:surround-sound", "Klangmodus");
+    case "light": return w(L, fnsOf(h, L, o), lampIcon(h, L), "Licht");
     case "cover": return w(C, fnsOf(h, C, o), C[0] ? iconOf(h, C[0]) : ICON.cover, C[0] && attr(h, C[0]).device_class === "blind" ? "Jalousie" : "Rollladen");
     case "temperature": return w(r.climate ? [r.climate] : [], r.climate ? fnsOf(h, [r.climate], o) : [], "mdi:thermometer", "Temperatur");
     case "climate": return w(r.climate ? [r.climate] : [], r.climate ? fnsOf(h, [r.climate], o) : [], "mdi:air-conditioner", "Klima mit allen Einstellungen");
@@ -62,6 +77,7 @@ export function autoButtons(h: Hass, c: Obj, r: Room, s: Obj, o: Opt): string[] 
     const d = dom(c.entity), f = fnsOf(h, [c.entity], o);
     if (d === "light") return color && s.light_tile === "two" ? ["color", "power"] : ["power"];
     if (d === "cover") return ["up", ...(canStop(h, [c.entity]) ? ["stop"] : []), "down"];
+    if (d === "media_player") { const p = player(h, c.entity); return p.play ? [...(p.prev && p.title ? ["prev"] : []), "play", ...(p.next && p.title ? ["next"] : []), ...(!p.title && p.power ? ["power"] : [])] : p.power || dead(h, c.entity) ? ["power"] : []; }
     if (d === "climate" && f.length) return [...(attr(h, c.entity).hvac_modes?.length > 1 ? ["hvac"] : []), "minus", "plus"];
     if (["climate", "water_heater", "humidifier", "number", "input_number"].includes(d) && f.length) return ["minus", "plus"];
     return ["sensor", "binary_sensor", "weather", "person", "sun", "calendar", "camera", "alarm_control_panel", "vacuum", "update", "device_tracker", "select", "input_select", "number", "input_number", "event", "zone"].includes(d) ? [] : ["power"];
@@ -70,11 +86,14 @@ export function autoButtons(h: Hass, c: Obj, r: Room, s: Obj, o: Opt): string[] 
   // Ohne Thermostat oder Klima gibt es nichts zu stellen, die Temperatur steht dann nur im Text
   if (r.climate && !two) out.push("temperature");
   if (r.covers.length) out.push("cover");
+  // Räume mit Sperre des Melders haben sie direkt in der Kachel
+  if (r.guards.some((id) => !dead(h, id))) out.push("motion");
   if (r.lights.length) out.push(...(two ? ["color"] : []), "light");
   return out.slice(0, MAX_BUTTONS);
 }
 export function autoFooter(h: Hass, c: Obj, r: Room, o: Opt): string[] {
   if (c.kind) return [];
+  if (c.entity && dom(c.entity) === "media_player") { const p = player(h, c.entity), out = [p.title ? "now" : "", p.seek ? "seek" : "", p.vol || p.step ? "volume" : "", p.source ? "source" : "", p.sound ? "sound" : "", p.play && p.title && p.power ? "power" : ""].filter(Boolean); return out; }
   const has = (w: string) => target(h, c, r, o, w).fns.length > 0, out: string[] = [];
   if (r.lights.length) { if (has("brightness")) out.push("brightness"); if (has("white")) out.push("white", ...(c.entity ? ["presets"] : [])); if (target(h, c, r, o, "color").fns.some((f) => f.id === "hue")) out.push("color"); }
   if (r.covers.length) { out.push("cover"); if (o.shade !== "shutter" && r.covers.some((id) => attr(h, id).supported_features & 240 && (o.shade === "blind" || attr(h, id).device_class === "blind"))) out.push("tilt"); }
@@ -98,8 +117,8 @@ export function tracked(h: Hass, c: Obj, e: Eff): string[] {
 }
 /** Bausteine, die der Editor zum Ziehen anbietet. */
 export function palette(h: Hass, c: Obj, e: Eff): { word: string[]; devices: string[] } {
-  const { r, o } = e, ok = (w: string) => { const x = target(h, c, r, o, w); return w === "fanmode" ? !!attr(h, r.climate).fan_modes?.length : ["lamps", "up", "stop", "down", "power", "climate", "hvac", "motion", "plan"].includes(w) ? x.ids.length > 0 : w === "temperature" ? !!(r.temp || r.climate || r.temps.length) : w === "light" || w === "cover" ? x.ids.length > 0 : x.fns.length > 0; };
-  const words = c.entity ? ["power", "color", "up", "stop", "down", "minus", "plus", "brightness", "white", "presets", "cover", "tilt", "temperature", "climate", "hvac", "fanmode", "plan"] : ["temperature", "cover", "light", "color", "brightness", "white", "presets", "tilt", "lamps", "climate", "hvac", "fanmode", "motion", "plan"];
+  const { r, o } = e, ok = (w: string) => { const x = target(h, c, r, o, w); return w === "fanmode" ? !!attr(h, r.climate).fan_modes?.length : ["lamps", "up", "stop", "down", "power", "climate", "hvac", "motion", "plan"].includes(w) ? x.ids.length > 0 : w === "temperature" ? !!r.climate : ["prev", "play", "next", "now", "seek", "volume", "source", "sound"].includes(w) ? x.ids.length > 0 : w === "light" || w === "cover" ? x.ids.length > 0 : x.fns.length > 0; };
+  const words = c.entity ? ["power", "color", "up", "stop", "down", "minus", "plus", "brightness", "white", "presets", "cover", "tilt", "temperature", "climate", "hvac", "fanmode", "plan", "prev", "play", "next", "now", "seek", "volume", "source", "sound"] : ["temperature", "cover", "light", "color", "brightness", "white", "presets", "tilt", "lamps", "climate", "hvac", "fanmode", "motion", "plan"];
   const area = c.area ?? (c.entity && areaOf(h, c.entity));
   const near = Object.keys(h.states).filter((id) => area && areaOf(h, id) === area && usable(h, id) && !h.entities?.[id]?.entity_category);
   return { word: words.filter((w) => ok(w) && !(["up", "stop", "down"].includes(w) && !r.covers.length)), devices: near };

@@ -5,7 +5,7 @@ import { settings } from "./settings.ts";
 import { t } from "./i18n.ts";
 import { board } from "./extra.ts";
 import { COLOR_OPTS } from "./style.ts";
-export interface Field { k: string; l: string; t: "select" | "seg" | "toggle" | "text" | "icon" | "entity" | "area" | "color" | "lamps" | "action" | "extra" | "hide" | "cards" | "view" | "ident"; o?: string[][]; d?: (h: Hass, id: string) => boolean; adv?: boolean; words?: string[][]; ph?: string; lock?: boolean }
+export interface Field { k: string; l: string; t: "select" | "seg" | "toggle" | "text" | "icon" | "entity" | "area" | "color" | "lamps" | "action" | "extra" | "hide" | "cards" | "view" | "ident" | "kinds"; o?: string[][]; d?: (h: Hass, id: string) => boolean; adv?: boolean; words?: string[][]; ph?: string; lock?: boolean }
 export const ACTIONS = [["toggle", "Schalten"], ["mode", "Funktion wechseln"], ["grow", "Vergrößern"], ["popup", "Pop-up"], ["history", "Verlauf"], ["more-info", "HA-Details"], ["none", "Nichts"]];
 export const PARTS: { p: Sel["part"]; n: string; i: string }[] = [
   { p: "icon", n: "Symbol", i: "mdi:shape-outline" }, { p: "badge", n: "Badges", i: "mdi:bell-badge" }, { p: "name", n: "Name und Werte", i: "mdi:format-title" },
@@ -25,11 +25,13 @@ export function fields(s: Sel, v: Obj, c: Obj, h: Hass): Field[] {
         ...(c.trigger && !["event", "button", "input_button"].includes(dom(c.trigger)) ? [{ k: "state", l: "Wenn der Zustand ist", t: "text", ph: "on" } as Field] : []),
         ...(c.trigger ? [{ k: "close", l: "Schließt von selbst", t: "select", o: [["30", "nach 30 Sekunden"], ["60", "nach 1 Minute"], ["180", "nach 3 Minuten"], ["state", "wenn der Zustand endet"], ["0", "nie"]] } as Field] : []), { k: "cards", l: "Inhalt", t: "cards" }];
     }
+    if (c.entity && dom(c.entity) === "weather") return [{ k: "entity", l: "Wetterdienst", t: "entity", d: (_h, id) => dom(id) === "weather" }, { k: "name", l: "Name", t: "text", ph: "Wetter" }, { k: "size", l: "Größe", t: "seg", o: [["row", "Zeile"], ["large", "Groß"]] }, ...(board.frees.length ? [{ k: "window", l: "Pop-up öffnet", t: "select", adv: true, o: [["", "eigenes Fenster"], ...board.frees.map((f) => [f.id, f.name ?? f.id])] } as Field] : []), { k: "cards", l: "Weitere Karten im Fenster, zum Beispiel ein Regenradar", t: "cards" }];
     return c.kind === "section" ? [{ k: "area", l: "Raum", t: "area" }] : [
       ...(c.entity ? [{ k: "entity", l: "Gerät", t: "entity", d: (h2, id) => usable(h2, id) || ["binary_sensor", "person", "weather", "vacuum", "alarm_control_panel"].includes(dom(id)) } as Field] : [{ k: "area", l: "Raum", t: "area" } as Field]),
       { k: "size", l: "Größe", t: "seg", o: [["mini", "Mini"], ["half", "Halb"], ["row", "Zeile"], ["large", "Groß"]] },
-      ...(c.entity ? [] : [{ k: "extra", l: "Fehlt etwas in diesem Raum?", t: "extra" } as Field, { k: "hide", l: "Im Raum zeigen", t: "hide" } as Field, { k: "climate", l: "Raumregler", t: "entity", ph: "Automatisch", d: (_h, id) => dom(id) === "climate" } as Field, { k: "lights", l: "Lampen dieses Raums", t: "lamps", adv: true } as Field,
+      ...(c.entity ? [] : [{ k: "extra", l: "Fehlt etwas in diesem Raum?", t: "extra" } as Field, { k: "hide", l: "Im Raum zeigen", t: "hide" } as Field, { k: "climate", l: "Raumregler", t: "entity", ph: "Automatisch", d: (_h, id) => dom(id) === "climate" } as Field, { k: "lights", l: "Lampen dieses Raums", t: "lamps", adv: true } as Field, { k: "kinds", l: "Art der Leuchten", t: "kinds" } as Field,
         { k: "guard", l: "Bewegungsmelder sperren über", t: "entity", ph: "Automatisch", words: [["none", "keine Sperre"]], d: (_h, id) => ["switch", "input_boolean", "automation"].includes(dom(id)) } as Field, ...(c.guard && c.guard !== "none" && dom(String(c.guard)) !== "automation" ? [{ k: "guard_on", l: "Gesperrt, wenn der Schalter", t: "seg", o: [["on", "an ist"], ["off", "aus ist"]] } as Field] : [])]),
+      ...(c.entity && dom(c.entity) === "light" ? [{ k: "kinds", l: "Art der Leuchte", t: "kinds" } as Field] : []),
       { k: "cover", l: "Rollladen in Prozent", t: "select", o: [["global", "wie global"], ["closed", "zu"], ["open", "offen"]] },
       { k: "shade", l: "Bauart", t: "select", adv: true, o: [["", "aus Geräteklasse"], ["shutter", "Rollladen"], ["blind", "Jalousie"]] }, ...(board.frees.length ? [{ k: "window", l: "Pop-up öffnet", t: "select", adv: true, o: [["", "eigenes Fenster"], ...board.frees.map((f) => [f.id, f.name ?? f.id])] } as Field] : []), ...press("tile", true)];
     case "icon": return [{ k: "icon", l: "Symbol", t: "icon", ph: c.entity ? "passend zum Gerät" : "Symbol des Raums" }, { k: "color", l: "Farbe", t: "color", o: COLOR_OPTS }, ...(c.kind === "section" ? [] : press(c.entity ? "symg" : "symr"))];
