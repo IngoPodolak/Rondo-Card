@@ -21,13 +21,22 @@ const isTemp = (h: Hass, id: string) => dom(id) === "sensor" && dc(h, id) === "t
 /** Zugänge zum Haus: jede Auslösung fragt nach, Wischen löst sie nie aus. */
 export const critical = (h: Hass, id: string) => ["lock", "alarm_control_panel"].includes(dom(id)) || (dom(id) === "cover" && ["garage", "gate", "door"].includes(dc(h, id)));
 
+/** Einmal geordnet statt bei jeder Frage durch das ganze Haus: Entitäten je Gerät und je Art. */
+const byDev = new WeakMap<object, Map<string, any[]>>(), byDom = new WeakMap<object, Map<string, string[]>>();
+const group = <T>(l: T[], k: (x: T) => string) => { const m = new Map<string, T[]>(); for (const x of l) { const i = k(x), g = m.get(i); if (g) g.push(x); else m.set(i, [x]); } return m; };
+export function ofDev(h: Hass, dev?: string | null): any[] { if (!dev || !h.entities) return []; let m = byDev.get(h.entities); if (!m) byDev.set(h.entities, (m = group(Object.values<any>(h.entities), (e) => e.device_id))); return m.get(dev) ?? []; }
+export function ofDom(h: Hass, d: string): string[] { let m = byDom.get(h.states); if (!m) byDom.set(h.states, (m = group(Object.keys(h.states), dom))); return m.get(d) ?? []; }
+/** Was sich zwischen zwei Ständen geändert hat. Alle Kacheln fragen dasselbe, gerechnet wird einmal. */
+let pair: { a?: object; b?: object; l: string[] } = { l: [] };
+export function changed(a: Hass, b: Hass): string[] { if (pair.a !== a.states || pair.b !== b.states) { const l: string[] = []; for (const id in b.states) if (a.states[id] !== b.states[id]) l.push(id); for (const id in a.states) if (!(id in b.states)) l.push(id); pair = { a: a.states, b: b.states, l }; } return pair.l; }
+
 /** Lampen an Haushaltsgeräten, Uhren oder Kameras sind keine Raumbeleuchtung. */
 export function gadget(h: Hass, id: string) {
   const dev = h.entities?.[id]?.device_id;
   if (!dev) return false;
   let n = 0;
-  for (const e of Object.values<any>(h.entities)) {
-    if (e.device_id !== dev || e.entity_id === id || e.entity_category || e.hidden) continue;
+  for (const e of ofDev(h, dev)) {
+    if (e.entity_id === id || e.entity_category || e.hidden) continue;
     const d = dom(e.entity_id);
     if (["camera", "climate", "vacuum", "media_player", "humidifier", "lawn_mower"].includes(d)) return true;
     if (["sensor", "binary_sensor", "switch", "number", "select", "text"].includes(d) && !["power", "energy", "voltage", "current", "battery"].includes(dc(h, e.entity_id))) n++;
@@ -76,10 +85,10 @@ export const asksOff = (h: Hass, ids: string[]) => outletOn(h, ids) || ids.some(
 /** Eingeschaltete Steckdose: Ausschalten kann etwas unterbrechen, das gerade läuft. */
 export const outletOn = (h: Hass, ids: string[]) => ids.some((id) => dom(id) === "switch" && h.states[id]?.state === "on" && !isGuard(h, id) && (dc(h, id) === "outlet" || /steckdose|outlet|socket|\bplug/i.test(label(h, id) + " " + id.replace(/_/g, " ")) || !!powerOf(h, id)));
 /** Leistung am selben Gerät, etwa bei einer Messsteckdose. */
-export const powerOf = (h: Hass, id: string): string | undefined => { const d = devOf(h, id), l = d ? Object.keys(h.entities).filter((e) => h.entities[e].device_id === d && dom(e) === "sensor" && dc(h, e) === "power" && !h.entities[e].entity_category && !h.entities[e].hidden && !dead(h, e)) : []; return l.find((e) => h.entities[e].platform === h.entities[id]?.platform) ?? l[0]; };
+export const powerOf = (h: Hass, id: string): string | undefined => { const d = devOf(h, id), l = d ? ofDev(h, d).map((e) => e.entity_id).filter((e) => dom(e) === "sensor" && dc(h, e) === "power" && !h.entities[e].entity_category && !h.entities[e].hidden && !dead(h, e)) : []; return l.find((e) => h.entities[e].platform === h.entities[id]?.platform) ?? l[0]; };
 const hasCamera = (h: Hass, id: string) => {
   const dev = h.entities?.[id]?.device_id;
-  return !!dev && Object.values<any>(h.entities).some((e) => e.device_id === dev && dom(e.entity_id) === "camera");
+  return !!dev && ofDev(h, dev).some((e) => dom(e.entity_id) === "camera");
 };
 export interface Room { all: string[]; lights: string[]; covers: string[]; climate?: string; temp?: string; temps: string[]; hum?: string; co2?: string; fans: string[]; guards: string[]; inv: boolean; motion: string[]; windows: string[] }
 /** Raumthermostate: je Raum das Thermostat und die Geräte, die es führt. */

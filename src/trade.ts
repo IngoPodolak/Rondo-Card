@@ -15,7 +15,7 @@ interface Open { id: string; n: string; i: string; bad: boolean; s: string }
 /** Fenster, Türen und Schlösser aller Räume. Haushaltsgeräte zählen nicht. */
 export function openings(h: Hass, hide: string[] = []): Open[] {
   const no = h.demo ? hide : [...hide, ...live.hide];
-  const ids = Object.keys(h.states).filter((id) => ((H.isWindow(h, id) && (H.attr(h, id).device_class === "window" || !H.gadget(h, id))) || H.dom(id) === "lock" || (H.dom(id) === "cover" && H.critical(h, id))) && !h.entities?.[id]?.hidden && !h.entities?.[id]?.entity_category && !no.includes(id) && !H.dead(h, id)), tw = H.cloudTwins(h, ids);
+  const ids = ["binary_sensor", "lock", "cover"].flatMap((d) => H.ofDom(h, d)).filter((id) => ((H.isWindow(h, id) && (H.attr(h, id).device_class === "window" || !H.gadget(h, id))) || H.dom(id) === "lock" || (H.dom(id) === "cover" && H.critical(h, id))) && !h.entities?.[id]?.hidden && !h.entities?.[id]?.entity_category && !no.includes(id) && !H.dead(h, id)), tw = H.cloudTwins(h, ids);
   return ids.filter((id) => !tw.has(h.entities?.[id]?.device_id) && (H.dom(id) === "lock" || H.areaOf(h, id) || H.dom(id) === "cover")).map((id) => { const l = H.dom(id) === "lock", bad = l ? h.states[id].state !== "locked" : H.dom(id) === "cover" ? h.states[id].state !== "closed" : h.states[id].state === "on"; return { id, bad, n: H.label(h, id), i: l ? (bad ? "mdi:lock-open-variant" : "mdi:lock") : H.dom(id) === "cover" ? (bad ? "mdi:garage-open" : "mdi:garage") : bad ? "mdi:window-open-variant" : "mdi:window-closed-variant", s: h.formatEntityState?.(h.states[id]) ?? h.states[id].state }; });
 }
 export class RondoTrade extends LitElement {
@@ -25,7 +25,16 @@ export class RondoTrade extends LitElement {
   private upd = () => this.requestUpdate();
   connectedCallback() { super.connectedCallback(); settings.addEventListener("change", this.upd); }
   disconnectedCallback() { super.disconnectedCallback(); settings.removeEventListener("change", this.upd); }
-  willUpdate() { if (!this.hass) return; setLang(this.hass); applyLook(this, this.hass); }
+  private at = 0;
+  /** Die Kachel zeichnet nur neu, wenn sich ein Gerät ihres Gewerks ändert, sonst höchstens einmal je Minute. */
+  shouldUpdate(ch: Map<string, any>) {
+    const h = this.hass, o = ch.get("hass"); if (!h || !o || ch.size !== 1 || h.demo || this.big) return true;
+    if ((["locale", "themes", "entities", "devices", "areas", "floors"] as const).some((k) => (o as any)[k] !== (h as any)[k]) || Date.now() - this.at > 6e4) return true;
+    const k = this.config?.trade as string, d = k === "open" ? ["lock", "cover"] : [P.DOM[this.k] ?? "climate"], l = H.changed(o, h);
+    return l.some((id) => d.includes(H.dom(id)) || (k === "open" && H.isWindow(h, id)) || this.seen.has(id));
+  }
+  private seen = new Set<string>();
+  willUpdate() { this.at = Date.now(); if (!this.hass) return; setLang(this.hass); applyLook(this, this.hass); }
   private get k(): Kind { return this.config.trade; }
   private list(): Target[] { return P.targets(this.hass, this.k, this.config.hide); }
   private win(c: Obj) { if (!this.edit) openWindow(this, c, this.hass); }
@@ -71,6 +80,7 @@ export class RondoTrade extends LitElement {
   }
   render() {
     const h = this.hass, c = this.config; if (!h || !c) return nothing; const T = TRADES[c.trade] ?? TRADES.heat, open = (c.trade as string) === "open", l = open ? [] : this.list(), o = open ? openings(h, c.hide) : [], bad = o.some((x) => x.bad), ic = expand("icon", c.icon), col = named(ic.color) ?? (open ? (bad ? "var(--re)" : "var(--gr)") : T[2]);
+    this.seen = new Set(l.flatMap((x) => x.entities));
     const active = open ? bad : this.k === "heat" ? l.some((x) => H.isOn(h, x.entities[0])) : this.k === "cover" ? l.some((x) => (this.pos(x) ?? 100) < 98) : this.all(l).some((id) => H.isOn(h, id));
     if (this.big) return html`${open ? html`${o.sort((a, b) => +b.bad - +a.bad).map((x) => html`<rondo-card .hass=${h} ${cfgRef({ entity: x.id })}></rondo-card>`)}` : html`<div class="kb">${this.keys(l)}<span>${this.sum(l)}</span></div>${this.house()}${this.plans()}${this.bars(l)}<h3>${t("Räume")}</h3><div class="gr">${l.flatMap((x): Obj[] => (this.k === "light" && x.area ? [{ area: x.area }] : x.entities.map((id) => ({ entity: id, ...(x.area && x.entities.length === 1 ? { name: x.name } : {}) })))).map((q) => html`<rondo-card .hass=${h} ${cfgRef(q)}></rondo-card>`)}</div>`}`;
     return html`<div class="t" style="--c:${active ? col : "var(--mut)"}"><div class="hd"><button class="sym" aria-label="${c.name ?? t(T[0])}: ${t("Öffnen")}" @click=${() => this.win({ kind: "tradewin", trade: c.trade, hide: c.hide })}><ha-icon .icon=${ic.icon ?? T[1]}></ha-icon></button><button class="tx" aria-expanded=${open ? nothing : this._open} @click=${() => { if (this.edit) return; if (open) this.win({ kind: "tradewin", trade: "open", hide: c.hide }); else this._open = !this._open; }}><b>${c.name ?? t(T[0])}</b><span>${this.sum(l)}</span></button>${this.keys(l)}</div>

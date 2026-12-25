@@ -49,6 +49,8 @@ export class RondoCard extends LitElement {
   disconnectedCallback() { super.disconnectedCallback(); settings.removeEventListener("change", this.onSet); this.ro?.disconnect(); clearTimeout(this.tm); clearTimeout(this.askT); clearInterval(this.clk); this.clk = undefined; this.stop(); }
   shouldUpdate(ch: Map<string, any>) {
     if (ch.has("hass") && this.hass) { if (!this.edit) { tick(this.hass); board.connect(this.hass); } this.fx.update(this.hass); }
+    // Freie Fenster sind auf der Seite unsichtbar, ihre Auslöser prüft die Zeile darüber
+    if (this._c?.kind === "window" && !this.edit && this.hasUpdated && ch.size === 1 && ch.has("hass")) return false;
     if (KINDS.includes(this._c?.kind) || this._c?.demo) return true;
     if (ch.size !== 1 || !ch.has("hass")) return true;
     const o = ch.get("hass"), h = this.hass;
@@ -59,7 +61,7 @@ export class RondoCard extends LitElement {
     settings.connect(h); setLang(h);
     if (ch.has("_c")) { this._tight = 0; if (ch.get("_c")?.entity !== this._c.entity || ch.get("_c")?.area !== this._c.area) this._m = undefined; }
     const s = settings.all;
-    this.e = effective(h, this._c, s); this.ids = tracked(h, this._c, this.e);
+    if (!this.e || !KINDS.includes(this._c.kind) || ch.has("_c")) { this.e = effective(h, this._c, s); this.ids = tracked(h, this._c, this.e); }
     applyLook(this, h);
   }
   /** Reicht der Platz für den Namen nicht, weicht erst die zweite Zeile, dann der Temperaturknopf. */

@@ -66,7 +66,7 @@ export const inkOn = (c: number[]) => (0.2126 * (c[0] / 255) ** 2.2 + 0.7152 * (
 
 /** Alle Räume und einzelnen Geräte, für die es einen Plan geben kann. */
 export interface Target { id: string; kind: Kind; area?: string; entities: string[]; name: string; icon: string }
-const DOM: Record<Kind, string> = { heat: "climate", cover: "cover", light: "light" };
+export const DOM: Record<Kind, string> = { heat: "climate", cover: "cover", light: "light" };
 export function roomTarget(h: Hass, kind: Kind, c: Obj): Target | undefined {
   const r = H.discover(h, c), e = kind === "heat" ? (r.climate && H.dom(r.climate) === "climate" ? [r.climate] : []) : kind === "cover" ? r.covers : r.lights, a = h.areas?.[c.area];
   return e.length && a ? { id: `${kind}:${c.area}`, kind, area: c.area, entities: e, name: a.name, icon: a.icon ?? "mdi:home" } : undefined;
@@ -79,7 +79,7 @@ export function targets(h: Hass, kind: Kind, hide: string[] = []): Target[] {
 function targetsAll(h: Hass, kind: Kind): Target[] {
   const rooms = Object.values<any>(h.areas ?? {}).sort((a, b) => (h.floors?.[a.floor_id]?.level ?? 0) - (h.floors?.[b.floor_id]?.level ?? 0) || a.name.localeCompare(b.name)).map((a) => roomTarget(h, kind, { ...(h.demo ? {} : live.rooms[a.area_id]), area: a.area_id })).filter((x): x is Target => !!x), seen = new Set([...rooms.flatMap((x) => x.entities), ...Object.values(H.thermostats(h)).flatMap((x) => x.members ?? [])]);
   // Geräte ohne Raum, zum Beispiel eine Klima für die ganze Etage. Doppelt eingebundene erscheinen nur einmal.
-  const twin = H.cloudTwins(h, Object.keys(h.states).filter((id) => H.dom(id) === DOM[kind])), free = Object.keys(h.states).filter((id) => H.dom(id) === DOM[kind] && !seen.has(id) && !H.areaOf(h, id) && !h.entities?.[id]?.hidden && !h.entities?.[id]?.entity_category && !H.critical(h, id) && !twin.has(h.entities?.[id]?.device_id) && !Array.isArray(H.attr(h, id).entity_id) && (kind !== "light" || !H.gadget(h, id)) && (kind !== "cover" || H.attr(h, id).device_class !== "window"));
+  const twin = H.cloudTwins(h, H.ofDom(h, DOM[kind])), free = H.ofDom(h, DOM[kind]).filter((id) => !seen.has(id) && !H.areaOf(h, id) && !h.entities?.[id]?.hidden && !h.entities?.[id]?.entity_category && !H.critical(h, id) && !twin.has(h.entities?.[id]?.device_id) && !Array.isArray(H.attr(h, id).entity_id) && (kind !== "light" || !H.gadget(h, id)) && (kind !== "cover" || H.attr(h, id).device_class !== "window"));
   const own = Object.values(plansOf(h)).filter((p) => p.kind === kind && !p.area && !free.includes(p.entities[0])).map((p) => p.entities[0]).filter((id) => h.states[id]);
   return [...rooms, ...[...free, ...own].map((id) => ({ id: `${kind}:${id}`, kind, entities: [id], name: H.label(h, id), icon: H.attr(h, id).icon ?? ((H.attr(h, id).hvac_modes ?? []).includes("cool") ? "mdi:air-conditioner" : KIND[kind].i) }))];
 }

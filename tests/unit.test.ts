@@ -172,3 +172,9 @@ test("Mediaplayer zeigt nur, was er kann", () => {
 });
 test("Ohne Raumregler gibt es keinen Temperaturknopf", () => { const h = house({ "sensor.t": { s: "21", a: { device_class: "temperature" } }, "light.d": { a: {} } }), c = { area: "a" }; assert.ok(!palette(h, c, effective(h, c, settings.all)).word.includes("temperature")); });
 test("Die Sperre als einzelner Knopf ist dieselbe wie im Raum", () => { const h = house({ "light.d": { a: {} }, "switch.licht_sperre": { s: "on", a: { friendly_name: "Licht Sperre" } } }), c = { area: "a" }, x = effective(h, c, settings.all); assert.equal(target(h, c, x.r, x.o, "switch.licht_sperre").word, "motion"); });
+import { changed, ofDev, ofDom } from "../src/ha.ts";
+test("Vergleich zweier Stände nennt nur Geändertes, auch neue und entfernte Geräte", () => {
+  const a = house({ "light.a": { s: "on", d: "x" }, "light.b": { s: "on" }, "sensor.c": { s: "1", d: "x" } }), b = { ...a, states: { ...a.states, "light.a": { state: "off", attributes: {} }, "lock.d": { state: "locked", attributes: {} } } } as any; delete b.states["light.b"];
+  assert.deepEqual(changed(a, b).sort(), ["light.a", "light.b", "lock.d"]); assert.deepEqual(changed(a, a), []);
+  assert.deepEqual(ofDom(b, "light"), ["light.a"]); assert.deepEqual(ofDev(a, "x").map((e: any) => e.entity_id), ["light.a", "sensor.c"]); assert.deepEqual(ofDev(a, undefined), []);
+});
