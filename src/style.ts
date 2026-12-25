@@ -5,18 +5,23 @@ export const COLOR_OPTS = [["auto", "Automatisch"], ["orange", "Orange"], ["yell
 /** Farbwelt: Standard dunkel und hell, OLED, dunkles und helles Glas. */
 export const colors = css`
   :host{--or:#ff8c3c;--bl:#5ba4fc;--te:#35d0c0;--cy:#5ac8fa;--gr:#62d18c;--ye:#ffc447;--re:#f0665b;--pu:#b79cff;
-    --card:#1d1e22;--edge:transparent;--btn:#303137;--trk:#2a2b30;--line:#34363c;--ink:#f2f3f5;--mut:#a2a5ad;--f0:22%;--f1:36%;--sym:22%;--r:28px;
+    --card:#1d1e22;--edge:transparent;--btn:#303137;--trk:#2a2b30;--line:#34363c;--ink:#f2f3f5;--mut:#a2a5ad;--f0:22%;--f1:36%;--sym:22%;--r:28px;--h:50px;--s:38px;--k36:36px;
     color:var(--ink);font-family:var(--ha-font-family-body,Inter,system-ui,sans-serif)}
   *{box-sizing:border-box}
   button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0;text-align:inherit;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
   :focus-visible{outline:2.5px solid var(--bl);outline-offset:2px}
   @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}`;
 export const looks = css`
-  :host([look=oled]){--card:#0c0d0f;--edge:#24262b;--btn:#1c1d21;--trk:#1a1b1f;--mut:#9a9da6;--ink:#f6f7f9;--or:#ff7a1f;--bl:#3f97ff;--te:#1fe0c8;--cy:#3fc8ff;--gr:#3ddc7f;--re:#ff5a5a;--pu:#a782ff;--ye:#ffc01f;--f0:24%;--f1:40%}
-  :host([look=light]){color-scheme:light;--card:#fff;--edge:#e2e5ea;--btn:#e9ecf0;--trk:#e6e9ee;--line:#cfd4db;--ink:#12151b;--mut:#4c525e;--or:#f47a1c;--bl:#4a9bff;--te:#14b8a6;--cy:#2bb3ea;--gr:#3cc274;--re:#f0665b;--ye:#ffb400;--f0:30%;--f1:55%}
-  :host([look=glass]){--card:rgba(16,18,25,var(--a));--edge:rgba(255,255,255,.12);--btn:rgba(255,255,255,.15);--trk:rgba(255,255,255,.12);--line:rgba(255,255,255,.26);--mut:#dcdee5;--ink:#fff;--f0:24%;--f1:36%}
-  :host([look=glass-light]){color-scheme:light;--card:rgba(255,255,255,var(--a));--edge:rgba(255,255,255,.8);--btn:rgba(255,255,255,.8);--trk:rgba(20,30,50,.1);--line:rgba(20,30,50,.3);--ink:#12151b;--mut:#363c47;--or:#f47a1c;--bl:#4a9bff;--te:#14b8a6;--cy:#2bb3ea;--gr:#3cc274;--re:#f0665b;--ye:#ffb400;--f0:40%;--f1:70%}
+  :host([look~=oled]){--card:#0c0d0f;--edge:#24262b;--btn:#1c1d21;--trk:#1a1b1f;--mut:#9a9da6;--ink:#f6f7f9;--or:#ff7a1f;--bl:#3f97ff;--te:#1fe0c8;--cy:#3fc8ff;--gr:#3ddc7f;--re:#ff5a5a;--pu:#a782ff;--ye:#ffc01f;--f0:24%;--f1:40%}
+  :host([look~=light]){color-scheme:light;--card:#fff;--edge:#e2e5ea;--btn:#e9ecf0;--trk:#e6e9ee;--line:#cfd4db;--ink:#12151b;--mut:#4c525e;--or:#f47a1c;--bl:#4a9bff;--te:#14b8a6;--cy:#2bb3ea;--gr:#3cc274;--re:#f0665b;--ye:#ffb400;--f0:30%;--f1:55%}
+  :host([look~=glass]){--card:rgba(16,18,25,var(--a));--edge:rgba(255,255,255,.12);--btn:rgba(255,255,255,.15);--trk:rgba(255,255,255,.12);--line:rgba(255,255,255,.26);--mut:#dcdee5;--ink:#fff;--f0:24%;--f1:36%}
+  :host([look~=glass-light]){color-scheme:light;--card:rgba(255,255,255,var(--a));--edge:rgba(255,255,255,.8);--btn:rgba(255,255,255,.8);--trk:rgba(20,30,50,.1);--line:rgba(20,30,50,.3);--ink:#12151b;--mut:#363c47;--or:#f47a1c;--bl:#4a9bff;--te:#14b8a6;--cy:#2bb3ea;--gr:#3cc274;--re:#f0665b;--ye:#ffb400;--f0:40%;--f1:70%}
   :host([look^=glass]) .t,:host([look^=glass]) .mini{-webkit-backdrop-filter:blur(var(--blur)) saturate(1.3);backdrop-filter:blur(var(--blur)) saturate(1.3)}
-  :host([look=light]) .sym,:host([look=glass-light]) .sym{color:color-mix(in srgb,var(--c) 58%,#000)}
+  :host([look~=light]) .sym,:host([look~=glass-light]) .sym{color:color-mix(in srgb,var(--c) 58%,#000)}
+  :host([look~=theme]){--card:var(--bubble-button-main-background-color,var(--bubble-main-background-color,var(--ha-card-background,var(--card-background-color,#1c1c1c))));--ink:var(--primary-text-color,#f2f3f5);--mut:var(--secondary-text-color,#a2a5ad);--edge:transparent;
+    --btn:color-mix(in srgb,var(--ink) 11%,transparent);--trk:color-mix(in srgb,var(--ink) 9%,transparent);--line:color-mix(in srgb,var(--ink) 22%,transparent)}
+  :host([look~=theme][corners=round]){--r:var(--bubble-button-border-radius,var(--bubble-border-radius,28px))}
+  :host([look~=theme]) .t,:host([look~=theme]) .mini{-webkit-backdrop-filter:var(--ha-card-backdrop-filter,none);backdrop-filter:var(--ha-card-backdrop-filter,none)}
+  :host([grid]) .t,:host([grid]) .mini{margin:3px 0}
   :host([corners=soft]){--r:18px}:host([corners=square]){--r:8px}
   :host([anim=off]) *,:host([anim=off]) *::before{transition:none!important;animation:none!important}`;

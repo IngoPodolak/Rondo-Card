@@ -117,12 +117,12 @@ export function discover(h: Hass, c: Obj): Room {
   const climate = room?.entity_id ?? c.climate ?? by("climate")[0] ?? (c.entity ? by("water_heater")[0] : undefined);
   const set = h.areas?.[c.area]?.temperature_entity_id, temps = by("sensor").filter((id) => isTemp(h, id));
   // Mehrere Fühler: nur einen nehmen, wenn genau einer nach dem Raum benannt ist. Sonst fragt der Editor.
-  const norm = (x: string) => x.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, ""), an = norm(h.areas?.[c.area]?.name ?? ""), own = temps.filter((id) => !gadget(h, id)), pool = own.length ? own : temps, mine = an ? pool.filter((id) => norm(label(h, id)).includes(an)) : [];
-  const temp = c.area && set && !isNaN(parseFloat(h.states[set]?.state)) ? set : pool.length === 1 ? pool[0] : mine.length === 1 ? mine[0] : climate && attr(h, climate).current_temperature !== undefined ? climate : undefined;
+  const norm = (x: string) => x.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, ""), an = norm(h.areas?.[c.area]?.name ?? ""), own = temps.filter((id) => !gadget(h, id)), pool = own.length ? own : temps, /* bei mehreren zählt der schlichteste Name */ brief = (l: string[]) => [...l].sort((x, y) => label(h, x).length - label(h, y).length), mine = an ? brief(pool.filter((id) => norm(label(h, id)).includes(an) && !isNaN(parseFloat(h.states[id].state)))) : [];
+  const temp = c.area && set && !isNaN(parseFloat(h.states[set]?.state)) ? set : pool.length === 1 ? pool[0] : mine.length ? mine[0] : climate && attr(h, climate).current_temperature !== undefined ? climate : undefined;
   // Tür von Backofen oder Spülmaschine ist kein Fenster. Tablets und Türklingeln melden nur Bewegung, wenn es keinen echten Melder gibt.
   const moves = by("binary_sensor").filter((id) => isMotion(h, id) && !hasCamera(h, id)), real = moves.filter((id) => !gadget(h, id));
-  const val = (k: string) => { const s = by("sensor").filter((id) => dc(h, id) === k && !dead(h, id)), o = s.filter((id) => !gadget(h, id)), p = o.length ? o : s, n = p.filter((id) => an && norm(label(h, id)).includes(an)); return p.length === 1 ? p[0] : n[0] ?? o[0]; };
-  const r = { all, hum: h.areas?.[c.area]?.humidity_entity_id && !dead(h, h.areas[c.area].humidity_entity_id) ? h.areas[c.area].humidity_entity_id : val("humidity"), co2: val("carbon_dioxide"), fans: c.entity ? by("fan") : by("fan").filter((id) => !by("climate").some((k) => sameDev(h, k, id))), guards: (c.guard ? list(c.guard)!.filter((id) => id !== "none" && h.states[id]) : all.filter((id) => isGuard(h, id))), inv: c.guard_on === "off", lights, covers, climate, temp, temps, motion: c.entity || !real.length ? moves : real, windows: by("binary_sensor").filter((id) => isWindow(h, id) && (c.entity || dc(h, id) === "window" || !gadget(h, id))) };
+  const val = (k: string) => { const s = by("sensor").filter((id) => dc(h, id) === k && !isNaN(parseFloat(h.states[id].state))), o = s.filter((id) => !gadget(h, id)), p = o.length ? o : s, n = brief(p.filter((id) => an && norm(label(h, id)).includes(an))); return p.length === 1 ? p[0] : n[0] ?? o[0]; };
+  const r = { all, hum: h.areas?.[c.area]?.humidity_entity_id && !isNaN(parseFloat(h.states[h.areas[c.area].humidity_entity_id]?.state)) ? h.areas[c.area].humidity_entity_id : val("humidity"), co2: val("carbon_dioxide"), fans: c.entity ? by("fan") : by("fan").filter((id) => !by("climate").some((k) => sameDev(h, k, id))), guards: (c.guard ? list(c.guard)!.filter((id) => id !== "none" && h.states[id]) : all.filter((id) => isGuard(h, id))), inv: c.guard_on === "off", lights, covers, climate, temp, temps, motion: c.entity || !real.length ? moves : real, windows: by("binary_sensor").filter((id) => isWindow(h, id) && (c.entity || dc(h, id) === "window" || !gadget(h, id))) };
   // Zustände wie „nicht erreichbar“ können sich ändern, deshalb nur kurz merken
   m.set(key, r); setTimeout(() => m!.delete(key), 5000);
   return r;
@@ -307,7 +307,7 @@ export function badges(h: Hass, c: Obj, r: Room, names: Record<string, string>):
   const items = list(c.badge) ?? (c.kind || c.entity ? [] : ["window", "motion"]), out: Badge[] = [];
   for (const raw of items) {
     const b = expand("badge", raw), word = b.entity === "window" || b.entity === "motion";
-    if (b.entity === "motion" && guarded(h, r)) { out.push({ icon: "mdi:lock", c: "red", n: names.locked ?? "" }); continue; }
+    if (b.entity === "motion" && guarded(h, r)) { out.push({ icon: "mdi:motion-sensor-off", c: "red", n: names.locked ?? "" }); continue; }
     const ids: string[] = b.entity === "window" ? r.windows : b.entity === "motion" ? r.motion : [b.entity];
     const hit = ids.filter((id) => (b.state === "auto" ? isOn(h, id) && !dead(h, id) : h.states[id]?.state === b.state));
     if (!hit.length) continue;

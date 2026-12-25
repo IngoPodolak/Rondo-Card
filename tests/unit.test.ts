@@ -178,3 +178,7 @@ test("Vergleich zweier Stände nennt nur Geändertes, auch neue und entfernte Ge
   assert.deepEqual(changed(a, b).sort(), ["light.a", "light.b", "lock.d"]); assert.deepEqual(changed(a, a), []);
   assert.deepEqual(ofDom(b, "light"), ["light.a"]); assert.deepEqual(ofDev(a, "x").map((e: any) => e.entity_id), ["light.a", "sensor.c"]); assert.deepEqual(ofDev(a, undefined), []);
 });
+test("Zugeordneter Fühler ohne Wert: der schlichteste Fühler des Raums springt ein", () => {
+  const h = house({ "sensor.tot": { s: "unknown", area: null, a: { device_class: "humidity" } }, "sensor.befeuchter": { s: "60", a: { device_class: "humidity", friendly_name: "Luftfeuchtigkeit Küche Luftbefeuchter" } }, "sensor.uhr": { s: "34", a: { device_class: "humidity", friendly_name: "Uhr" } }, "sensor.wand": { s: "51", a: { device_class: "humidity", friendly_name: "Luftfeuchte Küche" } } });
+  h.areas.a.humidity_entity_id = "sensor.tot"; assert.equal(discover(h, { area: "a" }).hum, "sensor.wand");
+});

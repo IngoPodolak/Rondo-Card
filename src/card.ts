@@ -40,7 +40,7 @@ export class RondoCard extends LitElement {
   getGridOptions() { const s = this._c?.size; if (this._c?.kind === "trade") return { columns: 12, rows: "auto", min_columns: 6 }; if (KINDS.includes(this._c?.kind)) return { columns: "full", rows: "auto", min_columns: 6 }; return { columns: s === "mini" ? 2 : s === "half" ? 6 : 12, rows: "auto", min_columns: s === "mini" ? 1 : s === "half" ? 4 : 6 }; }
   private onSet = () => { if (this.rooms !== live.rooms && this.raw_) { this.rooms = live.rooms; this._c = merged(this.raw_); } this.requestUpdate(); };
   connectedCallback() {
-    super.connectedCallback(); if (this.raw_) this._c = merged(this.raw_); settings.addEventListener("change", this.onSet);
+    super.connectedCallback(); this.toggleAttribute("grid", !((this.getRootNode() as ShadowRoot).host?.localName ?? "").startsWith("rondo-")); if (this.raw_) this._c = merged(this.raw_); settings.addEventListener("change", this.onSet);
     this.ro = new ResizeObserver(() => { const w = this.offsetWidth; if (Math.abs(w - this.w) > 2) { this.w = w; this._tight = 0; this.requestUpdate(); } }); this.ro.observe(this);
   }
   private clk: any;
@@ -252,13 +252,13 @@ export class RondoCard extends LitElement {
   private round(icon: string, l: string, run: () => void, on = "") { return html`<button class="b ${on ? "on" : ""}" style="--k:${on}" aria-label=${l} @click=${(e: Event) => { if (this.edit) return; e.stopPropagation(); this.haptic(); run(); }}><ha-icon .icon=${icon}></ha-icon></button>`; }
   private button(raw: any, i: number) {
     const h = this.hass, b = expand("buttons", raw), x = target(h, this._c!, this.e.r, this.e.o, b.entity), id = x.ids[0], d = H.dom(id), w = x.word, f = this.active();
-    let name = x.name, icon = b.icon ?? x.icon, on = false, c = "var(--bl)", v = "", show = b.show;
+    let name = x.name, icon = b.icon ?? x.icon, on = false, free = false, c = "var(--bl)", v = "", show = b.show;
     const gone = w === "temperature" ? (this.e.r.climate ? H.dead(h, this.e.r.climate) : this.temp() === "–") : !x.ids.length || x.ids.every((e) => H.dead(h, e));
     const mine = !!f && !!this._m && x.fns.some((q) => this.key(q) === this.key(f));
     if (w === "temperature" && !this.e.r.climate && !this.edit) return nothing; // Gemessenes steht im Text der Kachel, nicht als Knopf
     if (w === "temperature") { v = this.temp(); const k = this.e.r.climate && h.states[this.e.r.climate], act = k?.attributes.hvac_action, m = k?.state; on = !!k && (act ? ["heating", "cooling", "drying", "preheating"].includes(act) : !["off", "unavailable", "unknown"].includes(m)); c = act === "cooling" ? "var(--cy)" : act === "drying" ? "var(--te)" : act ? "var(--or)" : hvacColor(m); if (mine && f?.id === "temp") { on = true; c = "var(--or)"; } if (show === "auto") show = b.icon || k ? "icon" : "value"; }
     else if (w === "color") { on = f?.id === "white" || f?.id === "hue"; c = this.e.o.lightColor ? H.lightColor(h, x.ids) : "var(--ye)"; }
-    else if (w === "motion") { const L = H.guarded(h, this.e.r), G = this.e.r.guards.length > 0; on = L || (!G && this.e.r.motion.some((e) => H.isOn(h, e))); c = L ? "var(--re)" : "var(--gr)"; if (G) { v = L ? this.until() || t("Gesperrt") : t("Automatik aktiv"); name = t("Lichtsperre"); if (!b.icon) icon = LOCK[+L]; } }
+    else if (w === "motion") { const L = H.guarded(h, this.e.r), G = this.e.r.guards.length > 0; on = L || this.e.r.motion.some((e) => H.isOn(h, e)); free = G && !on; c = L ? "var(--re)" : "var(--gr)"; if (G) { v = L ? this.until() || t("Gesperrt") : t("Automatik aktiv"); name = t("Lichtsperre"); if (!b.icon) icon = LOCK[+L]; } }
     else if (["prev", "play", "next"].includes(w)) { on = w === "play" && H.player(h, id).playing; c = "var(--te)"; v = ""; }
     else if (w === "power" && d === "media_player") { on = H.player(h, id).on; c = "var(--te)"; }
     else if (["up", "stop", "down", "minus", "plus"].includes(w)) { const m = H.moving(h, x.ids); on = (w === "up" && m === "opening") || (w === "down" && m === "closing"); }
@@ -273,7 +273,7 @@ export class RondoCard extends LitElement {
     }
     if (b.visible === "active" && !on && !this.edit) return nothing;
     if (show === "auto") show = "icon";
-    return html`<button class="b ${on && !gone && b.state_color ? "on" : ""} ${gone ? "gone" : ""} ${this.cls("buttons", i)}" style="--k:${named(b.color) ?? c}" data-z="btn" data-part="buttons" data-i=${i} aria-label="${b.name ?? name}${v ? ", " + v : ""}">
+    return html`<button class="b ${on && !gone && b.state_color ? "on" : ""} ${free ? "free" : ""} ${gone ? "gone" : ""} ${this.cls("buttons", i)}" style="--k:${named(b.color) ?? c}" data-z="btn" data-part="buttons" data-i=${i} aria-label="${b.name ?? name}${v ? ", " + v : ""}">
       ${show !== "value" ? html`<ha-icon class=${d === "fan" && on && w !== "power" ? "spin" : ""} .icon=${icon}></ha-icon>` : nothing}${show !== "icon" && v ? html`<span>${v}</span>` : nothing}</button>`;
   }
   private line(f?: Fn): string {
@@ -472,27 +472,28 @@ export class RondoCard extends LitElement {
   }
   private noMenu = (e: Event) => e.preventDefault();
   static styles = [colors, looks, menuCss, shadeCss, css`
+    :host([grid]) rondo-weather,:host([grid]) rondo-trade{display:block;margin:3px 0}
     :host{display:block;container-type:inline-size;--mdc-icon-size:22px;font-size:14px;-webkit-user-select:none;user-select:none}
     ha-icon{display:grid;place-items:center;width:var(--mdc-icon-size);height:var(--mdc-icon-size);flex:none;pointer-events:none}
     .t{border-radius:var(--r);background:var(--card);box-shadow:inset 0 0 0 1px var(--edge);overflow:hidden;position:relative}
-    .r{position:relative;height:56px;display:flex;align-items:center;gap:9px;padding:0 7px;overflow:hidden}
+    .r{position:relative;height:var(--h);display:flex;align-items:center;gap:10px;padding:0 6px;overflow:hidden}
     .r.can,.s[data-fs]{touch-action:pan-y}.r.can{cursor:ew-resize}.r>*{position:relative}
     .r>.bgs{position:absolute;inset:0}.fill{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,color-mix(in srgb,var(--c) var(--f0),transparent),color-mix(in srgb,var(--c) var(--f1),transparent));transition:width .3s cubic-bezier(.2,.8,.2,1)}
     :host([drag]) .fill{transition:none}.fill.live{border-right:2px solid var(--c)}.grad{position:absolute;inset:0}
-    .pin{position:absolute;bottom:0;height:10px;width:9px;margin-left:-4px;border-radius:5px 5px 0 0;background:#fff;box-shadow:0 0 0 2px rgba(0,0,0,.45)}
-    .sym{width:42px;height:42px;border-radius:min(21px,var(--r));display:grid;place-items:center;flex:none;color:var(--c);background:color-mix(in srgb,var(--c) var(--sym),var(--btn));transition:background .3s,color .3s;overflow:hidden}.sym.idle{background:var(--btn)}.sym img{width:100%;height:100%;object-fit:cover}
-    .badge{position:absolute!important;left:32px;width:18px;height:18px;border-radius:50%;background:var(--k);color:#0a0b0d;display:grid;place-items:center;--mdc-icon-size:12px;box-shadow:0 0 0 2px color-mix(in srgb,var(--card) 70%,#000);animation:pop .25s}.badge.b0{top:5px}.badge.b1{bottom:5px}@keyframes pop{from{transform:scale(.3)}}
-    :host([look=light]) .badge,:host([look=glass-light]) .badge{box-shadow:0 0 0 2px #fff}
-    .mini{width:56px;height:56px;display:grid;place-items:center;border-radius:var(--r);background:var(--card);box-shadow:inset 0 0 0 1px var(--edge);position:relative}.mini .badge{left:36px}
+    .pin{position:absolute;top:0;bottom:0;width:6px;margin-left:-3px;background:#fff;box-shadow:0 0 0 2px rgba(0,0,0,.4)}
+    .sym{width:var(--s);height:var(--s);border-radius:min(19px,var(--r));display:grid;place-items:center;flex:none;color:var(--c);background:color-mix(in srgb,var(--c) var(--sym),var(--btn));transition:background .3s,color .3s;overflow:hidden}.sym.idle{background:var(--btn)}.sym img{width:100%;height:100%;object-fit:cover}
+    .badge{position:absolute!important;left:28px;width:18px;height:18px;border-radius:50%;background:var(--k);color:#0a0b0d;display:grid;place-items:center;--mdc-icon-size:12px;box-shadow:0 0 0 2px color-mix(in srgb,var(--card) 70%,#000);animation:pop .25s}.badge.b0{top:3px}.badge.b1{bottom:3px}@keyframes pop{from{transform:scale(.3)}}
+    :host([look~=light]) .badge,:host([look~=glass-light]) .badge{box-shadow:0 0 0 2px #fff}
+    .mini{width:var(--h);height:var(--h);display:grid;place-items:center;border-radius:var(--r);background:var(--card);box-shadow:inset 0 0 0 1px var(--edge);position:relative}.mini .badge{left:31px}
     .tx{flex:1 1 0;min-width:0;line-height:1.28;align-self:stretch;display:flex;flex-direction:column;justify-content:center;cursor:inherit}.tx b,.tx span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-    .tx b{font-weight:600;font-size:15px}.tx span{font-size:12.5px;color:color-mix(in srgb,var(--ink) 90%,transparent)}
-    .tx.tight b{white-space:normal;max-height:2.3em;line-height:1.12;font-size:13.5px;overflow-wrap:anywhere;hyphens:auto}.tx.tight span{font-size:11.5px;line-height:1.25}
+    .tx b{font-weight:600;font-size:13px}.tx span{font-size:12px;color:color-mix(in srgb,var(--ink) 90%,transparent)}
+    .tx.tight b{white-space:normal;max-height:2.3em;line-height:1.12;font-size:12.5px;overflow-wrap:anywhere;hyphens:auto}.tx.tight span{font-size:11px;line-height:1.25}
     .ongrad .r .tx b,.ongrad .r .tx span{color:#15161a}.ongrad .r>.sym{background:rgba(0,0,0,.2);color:#15161a}.ongrad .kn .b:not(.on){background:rgba(18,19,23,.84);color:#fff}
     .a11y{position:absolute!important;inset:3px;border-radius:var(--r);pointer-events:none}
-    .kn{display:flex;gap:4px;flex:none}
-    .b{height:42px;min-width:42px;border-radius:min(21px,var(--r));background:var(--btn);display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:0 7px;font-weight:640;font-size:13px;flex:none;white-space:nowrap;transition:background .25s,color .25s,transform .12s,opacity .2s;--mdc-icon-size:20px}
-    .b.on{background:var(--k);color:#0a0b0d}.gone{color:var(--mut);opacity:.6}.press,.b:active{transform:scale(.93)}.tx.press{transform:none}
-    .dim{opacity:.26}:host([part]){container-type:normal}.t.cur::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 2px var(--bl);pointer-events:none}.lab .lk{color:var(--re)}:host([look=glass]) .lab .lk{color:#ffc2bc}:host([look=light]) .lab .lk,:host([look=glass-light]) .lab .lk{color:#a3231a}
+    .kn{display:flex;gap:6px;flex:none}
+    .b{height:var(--k36);min-width:var(--k36);border-radius:min(18px,var(--r));background:var(--btn);display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:0 6px;font-weight:600;font-size:12px;flex:none;white-space:nowrap;transition:background .25s,color .25s,transform .12s,opacity .2s;--mdc-icon-size:20px}
+    .b.on{background:var(--k);color:#0a0b0d}.b.free{color:var(--k)}:host([look~=light]) .b.free{color:color-mix(in srgb,var(--k) 58%,#000)}.gone{color:var(--mut);opacity:.6}.press,.b:active{transform:scale(.93)}.tx.press{transform:none}
+    .dim{opacity:.26}:host([part]){container-type:normal}.t.cur::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 2px var(--bl);pointer-events:none}.lab .lk{color:var(--re)}:host([look~=glass]) .lab .lk{color:#ffc2bc}:host([look~=light]) .lab .lk,:host([look~=glass-light]) .lab .lk{color:#a3231a}
     .more{display:grid;grid-template-rows:0fr;transition:grid-template-rows .32s cubic-bezier(.2,.8,.2,1)}.open .more{grid-template-rows:1fr}.more>div{overflow:hidden;min-height:0;visibility:hidden;transition:visibility .32s}.open .more>div{visibility:visible}
     .in{padding:8px 10px 14px;display:grid;gap:9px}.in:empty{padding:0}.fi{display:grid;gap:9px;transition:opacity .2s}
     .s{position:relative;height:42px;min-width:0;border-radius:min(21px,var(--r));overflow:hidden;background:var(--trk);display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 15px;font-size:13.5px;font-weight:580;width:100%;cursor:ew-resize}.s>span,.s>b{position:relative;white-space:nowrap}.s>span{overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:9px;--mdc-icon-size:19px}.s b{font-weight:660;font-variant-numeric:tabular-nums}
@@ -503,14 +504,14 @@ export class RondoCard extends LitElement {
     .bare{display:grid;gap:9px}.opt{display:grid;gap:7px}.iseg{display:flex;gap:3px;padding:4px;border-radius:min(24px,var(--r));background:var(--trk)}.iseg button{flex:1;height:40px;min-width:0;border-radius:min(20px,var(--r));display:grid;place-items:center;color:var(--mut);--mdc-icon-size:20px;transition:background .2s,color .2s}.iseg [aria-pressed=true]{background:var(--k);color:#0a0b0d}
     .dd{font:inherit;color:var(--ink);background:var(--trk);border:0;border-radius:min(21px,var(--r));height:42px;padding:0 14px;width:100%}.dd{display:flex;align-items:center;gap:10px;font-weight:580;--mdc-icon-size:20px}.dd span{flex:1;text-align:left}
     .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:7px}.tile{height:62px;border-radius:min(20px,var(--r));background:var(--trk);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:12px;font-weight:560;color:var(--mut);--mdc-icon-size:20px;white-space:nowrap}.tile[aria-pressed=true]{background:color-mix(in srgb,var(--k) 34%,var(--trk));color:var(--ink)}
-    button:disabled,select:disabled{opacity:.55;cursor:default}.ask.flow{position:relative!important;height:56px;border-radius:var(--r)}
+    button:disabled,select:disabled{opacity:.55;cursor:default}.ask.flow{position:relative!important;height:var(--h);border-radius:var(--r)}
     .ctl{display:flex;gap:5px;align-items:center}.ctl .s{flex:1}.lamps{display:grid;gap:8px}
     .chips{display:flex;gap:7px;flex-wrap:wrap}.chip{height:36px;border-radius:min(18px,var(--r));padding:0 13px;box-shadow:inset 0 0 0 1.5px var(--line);font-size:13.5px;font-weight:560}.chip[aria-pressed=true]{background:color-mix(in srgb,var(--k) 30%,transparent);box-shadow:inset 0 0 0 1.5px var(--k)}
     .lab{display:flex;justify-content:space-between;font-size:13px;padding:0 6px;color:var(--mut)}.lab b{color:var(--ink);font-weight:500;display:flex;gap:6px;align-items:center;--mdc-icon-size:17px}.heating ha-icon{color:var(--or)}.cooling ha-icon{color:var(--cy)}
     :host([anim=full]) .open .heating ha-icon{animation:heat 1.8s ease-in-out infinite alternate}@keyframes heat{from{opacity:.45;transform:translateY(1.5px)}to{transform:translateY(-1.5px)}}
     .spin ha-icon,ha-icon.spin{animation:spin 2.4s linear infinite}@keyframes spin{to{transform:rotate(1turn)}}
-    .ask{position:absolute!important;inset:0;display:flex;align-items:center;gap:9px;padding:0 7px;background:color-mix(in srgb,var(--re) 26%,var(--ask,#1d1e22));animation:in .18s;z-index:2}:host([look=light]) .ask,:host([look=glass-light]) .ask{--ask:#fff}@keyframes in{from{opacity:0}}
-    .sep{display:flex;align-items:center;gap:9px;height:38px;padding:0 6px;--mdc-icon-size:20px}.sep h2{margin:0;font-size:15px;font-weight:620;white-space:nowrap}.sep i{flex:1;height:2px;border-radius:2px;background:color-mix(in srgb,var(--ink) 14%,transparent)}.sep span{font-size:13px;color:color-mix(in srgb,var(--ink) 74%,transparent);white-space:nowrap}
-    @container (max-width:372px){.r{gap:6px;padding:0 6px}.b{min-width:37px;height:38px;padding:0 3px;font-size:12.5px}.sym{width:38px;height:38px}.badge{left:27px}.kn{gap:3px}.tx b{font-size:14px}}`];
+    .ask{position:absolute!important;inset:0;display:flex;align-items:center;gap:9px;padding:0 7px;background:color-mix(in srgb,var(--re) 26%,var(--ask,#1d1e22));animation:in .18s;z-index:2}:host([look~=light]) .ask,:host([look~=glass-light]) .ask{--ask:#fff}@keyframes in{from{opacity:0}}
+    .sep{display:flex;align-items:center;gap:9px;height:50px;padding:0 6px;--mdc-icon-size:20px}.sep h2{margin:0;font-size:15px;font-weight:620;white-space:nowrap}.sep i{flex:1;height:2px;border-radius:2px;background:color-mix(in srgb,var(--ink) 14%,transparent)}.sep span{font-size:13px;color:color-mix(in srgb,var(--ink) 74%,transparent);white-space:nowrap}
+    @container (max-width:372px){.r{gap:7px}.b{padding:0 4px}.kn{gap:4px}}`];
 }
 export { tidy, isList };

@@ -14,7 +14,7 @@ const ICON: Obj = { light: "mdi:lightbulb", cover: "mdi:window-shutter", climate
 const SENSOR: Obj = { temperature: "mdi:thermometer", humidity: "mdi:water-percent", power: "mdi:flash", energy: "mdi:lightning-bolt", battery: "mdi:battery", illuminance: "mdi:brightness-5", carbon_dioxide: "mdi:molecule-co2" };
 const BIN: Obj = { motion: "mdi:motion-sensor", occupancy: "mdi:motion-sensor", presence: "mdi:motion-sensor", window: "mdi:window-closed-variant", door: "mdi:door", moisture: "mdi:water-alert", smoke: "mdi:smoke-detector" };
 /** Eine Sperre zeigt am Symbol, ob sie greift, nicht nur an der Farbe. */
-export const LOCK = ["mdi:lightbulb-auto-outline", "mdi:lock"];
+export const LOCK = ["mdi:motion-sensor", "mdi:motion-sensor-off"];
 const guardIcon = (h: Hass, id: string) => (["switch", "input_boolean"].includes(dom(id)) && (h.states[id]?.attributes.demo_guard || isGuard(h, id)) ? LOCK[+isOn(h, id)] : undefined);
 export const iconOf = (h: Hass, id: string): string => dom(id) === "light" ? lampIcon(h, [id]) : guardIcon(h, id) ?? attr(h, id).icon ?? h.entities?.[id]?.icon ?? (dom(id) === "cover" ? ({ blind: "mdi:blinds-horizontal", curtain: "mdi:curtains", garage: "mdi:garage", awning: "mdi:awning-outline", gate: "mdi:gate" } as Obj)[attr(h, id).device_class] ?? ICON.cover : dom(id) === "sensor" ? SENSOR[attr(h, id).device_class] ?? ICON.sensor : dom(id) === "binary_sensor" ? BIN[attr(h, id).device_class] ?? ICON.binary_sensor : ICON[dom(id)] ?? "mdi:shape");
 

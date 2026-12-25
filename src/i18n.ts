@@ -351,7 +351,8 @@ export const EN: Record<string, string> = {
   "Das Demohaus": "The demo house",
   "Leise Stunden": "Quiet hours",
   "Fernseher": "TV",
-  "ab": "from"
+  "ab": "from",
+  "Dashboard": "Dashboard", "Rondo": "Rondo"
 };
 let lang = "de";
 export const setLang = (h: any) => (lang = h?.locale?.language || h?.language || "de");

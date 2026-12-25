@@ -37,11 +37,10 @@ class Settings extends EventTarget {
   }
   save(h: Hass, scope: Scope, d: Obj) { this.data[scope] = d; this.ping(); return h.callWS({ type: `frontend/set_${scope}_data`, key: "rondo", value: d }); }
   setAnim(v: string) { this.anim = v; try { localStorage.setItem("rondo-anim", v); } catch { /* gesperrt */ } this.ping(); }
-  /** Stil samt Glaswerten. „Automatisch“ folgt dem Stil-Umschalter der Home Connect Card, falls vorhanden. */
+  /** Stil samt Glaswerten. „Wie das Dashboard“ nimmt Farben, Rundung und Unschärfe aus dem Design der Ansicht. */
   get look(): { style: string; alpha: number; blur: number } {
-    const a = this.all, g = this.hc?.[location.pathname.split("/")[1] || "lovelace"];
-    if (a.style === "auto" && g) return { style: g.style && g.style !== "none" ? "glass" : "standard", alpha: (100 - (g.transparency ?? 60)) / 100, blur: g.blur ?? 20 };
-    return { style: a.style === "auto" ? "standard" : a.style, alpha: (100 - a.transparency) / 100, blur: a.blur };
+    const a = this.all;
+    return { style: a.style === "auto" ? "theme" : a.style, alpha: (100 - a.transparency) / 100, blur: a.blur };
   }
 }
 export const settings: Settings = ((globalThis as any).__rondoSettings ??= new Settings());
@@ -72,10 +71,17 @@ export function brightBg(el: Element): boolean | undefined {
   return undefined;
 }
 
+/** Dunkle Schrift heißt helles Design. Eine Ansicht darf ein anderes Design haben als Home Assistant selbst. */
+const inks = new WeakMap<Element, { t: number; v: boolean }>();
+function inkDark(el: Element, or: boolean): boolean {
+  const c = inks.get(el); if (c && Date.now() - c.t < 4000) return c.v; if (!el.isConnected) return c?.v ?? or;
+  const x = getComputedStyle(el).getPropertyValue("--primary-text-color").trim(), m = /^#([0-9a-f]{3,8})$/i.exec(x)?.[1], r = /rgba?\((\d+)[, ]+(\d+)[, ]+(\d+)/.exec(x), l = m ? (m.length < 6 ? [0, 1, 2].map((i) => parseInt(m[i] + m[i], 16)) : [0, 2, 4].map((i) => parseInt(m.slice(i, i + 2), 16))) : r ? [+r[1], +r[2], +r[3]] : undefined, v = l ? lum(l[0], l[1], l[2]) < 0.5 : or;
+  inks.set(el, { t: Date.now(), v }); return v;
+}
 /** Farbwelt an ein Element schreiben: Stil, Ecken, Animation, Glaswerte. */
 export function applyLook(el: HTMLElement, h: Hass) {
   const s = settings.all, l = settings.look, dark = h.themes?.darkMode !== false, bright = l.style === "glass" ? (s.glass === "auto" ? brightBg(el) ?? !dark : s.glass === "light") : false;
-  el.setAttribute("look", l.style === "glass" ? (bright ? "glass-light" : "glass") : l.style === "oled" ? "oled" : dark ? "standard" : "light");
+  el.setAttribute("look", l.style === "glass" ? (bright ? "glass-light" : "glass") : l.style === "theme" ? (inkDark(el, !dark) ? "theme light" : "theme") : l.style === "oled" ? "oled" : dark ? "standard" : "light");
   el.setAttribute("corners", s.corners); el.setAttribute("anim", settings.anim);
   // Auf Glas bleibt immer so viel Fläche stehen, dass Text lesbar ist
   el.style.setProperty("--a", String(Math.min(0.95, Math.max(bright ? 0.5 : 0.38, l.alpha)))); el.style.setProperty("--blur", l.blur + "px");
