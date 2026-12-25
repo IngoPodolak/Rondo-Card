@@ -1,7 +1,7 @@
 // Wetterdaten in Worte und Messwerte übersetzen.
 import { attr, type Hass } from "./ha.ts";
 import { num, t } from "./i18n.ts";
-export interface Hour { datetime: string; condition?: string; temperature?: number; templow?: number; precipitation?: number; precipitation_probability?: number; wind_speed?: number; wind_bearing?: number | string }
+export interface Hour { datetime: string; condition?: string; temperature?: number; templow?: number; precipitation?: number; precipitation_probability?: number; wind_speed?: number; wind_bearing?: number | string; humidity?: number; uv_index?: number }
 // ---------- Rechnen ----------
 export const wet = (x: Hour) => (x.precipitation ?? 0) >= 0.1 || (x.precipitation === undefined && (x.precipitation_probability ?? 0) >= 50);
 export const hour = (d: string | Date) => new Date(d).getHours();
@@ -14,6 +14,8 @@ export function rainText(l: Hour[], now = Date.now()): string {
 }
 const DIR = ["Nord", "Nordost", "Ost", "Südost", "Süd", "Südwest", "West", "Nordwest"];
 export const windDir = (b: any) => (typeof b === "number" ? t(DIR[Math.round(b / 45) % 8]) : typeof b === "string" ? b : "");
+const DS = ["N", "NO", "O", "SO", "S", "SW", "W", "NW"];
+export const windShort = (b: any) => (typeof b === "number" ? t(DS[Math.round(b / 45) % 8]) : typeof b === "string" ? b : "");
 /** Messwerte der Quelle. Was sie nicht liefert, fehlt. */
 export function facts(h: Hass, id: string): [string, string, string][] {
   const a = attr(h, id), has = (v: any) => v !== undefined && v !== null, u = a.temperature_unit ?? "°C", out: [string, string, string][] = [];

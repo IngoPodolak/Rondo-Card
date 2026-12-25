@@ -11,7 +11,7 @@ export const isList = (p: string): p is ListPart => LISTS.includes(p as ListPart
 /** Feld, das allein als Kurzform (nur Text) geschrieben wird. */
 const SHORT: Record<string, string> = { icon: "icon", slider: "entity", buttons: "entity", badge: "entity", footer: "entity", popup: "entity", items: "entity" };
 export const DEFAULTS: Record<string, Obj> = {
-  tile: { size: "row", cover: "global", tap: "global", hold: "global", guard_on: "on", close: 60, min: 900, labels: "active" },
+  tile: { size: "row", cover: "global", tap: "global", hold: "global", guard_on: "on", close: 60, min: 900, labels: "active", view: "detail", span: "days" },
   icon: { color: "auto", tap: "global", hold: "global" },
   badge: { state: "auto", color: "auto" },
   slider: { mode: "auto" },
@@ -43,7 +43,7 @@ export function compact(kind: string, o: Obj): any {
 export const expand = (kind: string, v: any): Obj => ({ ...DEFAULTS[kind], ...(typeof v === "string" ? { [SHORT[kind]]: v } : v || {}) });
 export const list = (v: any): any[] | undefined => (v === undefined || v === null ? undefined : Array.isArray(v) ? v : [v]);
 
-const TILE = ["area", "entity", "size", "cover", "shade", "climate", "lights", "extra", "hide", "guard", "guard_on", "window", "id", "trigger", "state", "close", "min", "labels", "cards", "trade", "tap", "hold"];
+const TILE = ["area", "entity", "size", "cover", "shade", "climate", "lights", "extra", "hide", "guard", "guard_on", "window", "id", "trigger", "state", "close", "view", "span", "min", "labels", "cards", "trade", "tap", "hold"];
 const ORDER = ["type", "kind", "trade", "id", "area", "entity", "size", "name", "icon", "items", "badge", "values", "slider", "buttons", "footer", "popup", "extra", "hide", "lights", "climate", "shade", "cover", "tap", "hold"];
 /** Leere und unbenutzte Felder fallen weg, die Reihenfolge ist immer gleich, Unbekanntes bleibt erhalten. */
 export function tidy(cfg: Obj): Obj {

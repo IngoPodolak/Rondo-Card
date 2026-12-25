@@ -182,3 +182,9 @@ test("Zugeordneter Fühler ohne Wert: der schlichteste Fühler des Raums springt
   const h = house({ "sensor.tot": { s: "unknown", area: null, a: { device_class: "humidity" } }, "sensor.befeuchter": { s: "60", a: { device_class: "humidity", friendly_name: "Luftfeuchtigkeit Küche Luftbefeuchter" } }, "sensor.uhr": { s: "34", a: { device_class: "humidity", friendly_name: "Uhr" } }, "sensor.wand": { s: "51", a: { device_class: "humidity", friendly_name: "Luftfeuchte Küche" } } });
   h.areas.a.humidity_entity_id = "sensor.tot"; assert.equal(discover(h, { area: "a" }).hum, "sensor.wand");
 });
+import { curve, scale, valueAt } from "../src/chart.ts"; import { axis, points, thin } from "../src/history.ts";
+test("Diagramm: runde Achsen, Ablesen zwischen Punkten, Verdichten", () => {
+  assert.deepEqual(scale(18.4, 23.6), [18, 24, 2]); const z = scale(5, 5); assert.ok(z[0] < 5 && z[1] > 5); assert.equal(valueAt([[0, 10], [1, 20]], 0.25), 12.5); assert.equal(valueAt([[0, 10], [1, 20]], 0.25, true), 10); assert.equal(valueAt([], 0.5), undefined); assert.ok(!/NaN/.test(curve([[0, 1], [0, 2], [3, 1]])));
+  const p = points("climate.a", [{ s: "heat", a: { current_temperature: 20 }, lu: 100 }, { s: "unavailable", a: {}, lu: 150 }, { s: "heat", a: { current_temperature: 21 }, lu: 200 }], 120e3, 300e3); assert.deepEqual(p, [[120e3, 20], [200e3, 21], [300e3, 21]]);
+  assert.ok(thin(Array.from({ length: 900 }, (_, i) => [i, i] as [number, number]), 100).length <= 100); const A = axis(24, "de", +new Date(2026, 0, 2, 15)); assert.deepEqual(A.xs.map((x) => x[1]), ["18", "0", "6", "12"]);
+});

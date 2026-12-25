@@ -22,9 +22,9 @@ Round tiles for Home Assistant. One tile per room or device, set up by tapping a
 - **Schedules** for heating, shading and light, for one room, one device or all rooms at once. The day is a curve you drag. Sunrise and sunset, conditions, open windows and a switch for every schedule are included.
 - **Price limit:** a heating schedule can switch off above an electricity price you choose, for one room or several at once. When electricity gets cheaper it carries on by itself.
 - **Room thermostat** joins several heating and cooling devices of a room into one. Rondo decides which device works, and heating and cooling never run at the same time.
-- **Trade tiles** for heating, shading, light, and windows and doors in the whole house, with home, away, night and holiday.
+- **Trade tiles** for heating, shading, light, and windows and doors in the whole house, with home, away, night and holiday. Collapsed they only list what is open or on. Expanded they show a structured overview of all devices, and the window compares the curves of all rooms.
 - **Light symbols** show what kind of light it is. Rondo reads ceiling, spot, wall, cove, indirect, strip and more from the name, and several lights together have their own symbol. You can change it for every lamp.
-- **Weather:** animated tile with a chart for temperature, rain and wind. The window shows readings, hours, days and the sun. You can add your own cards, for example a rain radar. They only load while the window is open.
+- **Weather:** animated icons and backgrounds, charts for temperature, humidity, rain, wind and UV, by days or 24 hours. Sizes: tile, large, square or forecast only. The window shows readings, the sun and details for each day. You can add your own cards, for example a rain radar. They only load while the window is open.
 - **Media player:** title, position, volume, source and sound mode, each only if the device supports it.
 - **Lock motion detectors** for 30 minutes, 2 hours, until tomorrow or permanently, with a switch, a helper or an automation.
 - **Navigation bar, button row and free windows.** A free window holds any card and can open by itself, for example when the doorbell rings. Any other card opens it by navigating to `#short-name`.

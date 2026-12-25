@@ -22,9 +22,9 @@ Runde Kacheln für Home Assistant. Eine Kachel je Raum oder Gerät, eingerichtet
 - **Zeitpläne** für Heizung, Beschattung und Licht, für einen Raum, ein Gerät oder alle Räume auf einmal. Der Tag ist eine Kurve zum Ziehen. Auf- und Untergang, Bedingungen, offene Fenster und ein Schalter je Plan sind dabei.
 - **Preisgrenze:** Ein Heizplan kann ab einem Strompreis ausschalten, den du festlegst, für einen Raum oder mehrere zugleich. Wird der Strom günstiger, läuft er von selbst weiter.
 - **Raumthermostat** verbindet mehrere Heiz- und Kühlgeräte eines Raums zu einem. Rondo entscheidet, welches Gerät arbeitet, Heizen und Kühlen laufen nie gleichzeitig.
-- **Kacheln je Gewerk** für Heizung, Beschattung, Licht sowie Fenster und Türen im ganzen Haus, mit Zuhause, Unterwegs, Nacht und Urlaub.
+- **Kacheln je Gewerk** für Heizung, Beschattung, Licht sowie Fenster und Türen im ganzen Haus, mit Zuhause, Unterwegs, Nacht und Urlaub. Zugeklappt steht nur da, was offen oder an ist. Ausgeklappt gibt es eine geordnete Übersicht aller Geräte, im Fenster die Kurven aller Räume im Vergleich.
 - **Lichtsymbole** zeigen die Art der Leuchte. Rondo erkennt Decke, Spot, Wand, Voute, Indirekt, LED-Band und mehr am Namen, mehrere Leuchten zusammen haben ein eigenes Symbol. Für jede Lampe umstellbar.
-- **Wetter:** animierte Kachel mit Verlauf für Temperatur, Regen und Wind. Das Fenster zeigt Messwerte, Stunden, Tage und Sonnenstand. Eigene Karten, zum Beispiel ein Regenradar, lassen sich anhängen und laden nur bei offenem Fenster.
+- **Wetter:** animierte Symbole und Hintergründe, Verlauf für Temperatur, Feuchte, Regen, Wind und UV, nach Tagen oder 24 Stunden. Größen: Kachel, groß, quadratisch oder nur Vorhersage. Das Fenster zeigt Messwerte, Sonnenstand und Einzelheiten zu jedem Tag. Eigene Karten, zum Beispiel ein Regenradar, lassen sich anhängen und laden nur bei offenem Fenster.
 - **Mediaplayer:** Titel, Stelle, Lautstärke, Quelle und Klangmodus, jeweils nur, was das Gerät kann.
 - **Bewegungsmelder sperren** für 30 Minuten, 2 Stunden, bis morgen oder dauerhaft, über einen Schalter, einen Helfer oder eine Automation.
 - **Navigationsleiste, Knopfreihe und freie Fenster.** Ein freies Fenster nimmt jede Karte auf und öffnet sich auf Wunsch von selbst, etwa bei der Türklingel. Jede andere Karte öffnet es über die Navigation nach `#kurzname`.
