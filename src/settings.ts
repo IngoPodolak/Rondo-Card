@@ -20,7 +20,7 @@ class Settings extends EventTarget {
     sub("frontend/subscribe_system_data", "rondo", (v) => { this.data.system = v || {}; this.ready = true; });
     sub("frontend/subscribe_user_data", "hc_glass", (v) => (this.hc = v || undefined));
     // Räume und Sperren kommen von der Integration. Fehlt sie, fragt Rondo nach jeder neuen Verbindung noch einmal.
-    let on = false; const c = h.connection, ask = () => { if (on) return; on = true; c.subscribeMessage((m: any) => { live.server = !!m; live.rooms = m?.rooms ?? {}; live.locks = m?.locks ?? {}; this.ping(); }, { type: "rondo/subscribe" }).catch(() => { on = false; }); };
+    let on = false; const c = h.connection, ask = () => { if (on) return; on = true; c.subscribeMessage((m: any) => { live.server = !!m; live.rooms = m?.rooms ?? {}; live.locks = m?.locks ?? {}; live.plans = m?.plans ?? {}; live.house = m?.house; live.sun = m?.sun; live.thermostats = m?.thermostats ?? {}; this.ping(); }, { type: "rondo/subscribe" }).catch(() => { on = false; }); };
     ask(); c.addEventListener?.("ready", ask);
   }
   ping() { this.dispatchEvent(new Event("change")); }

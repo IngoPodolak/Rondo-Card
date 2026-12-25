@@ -11,6 +11,7 @@ import { board, noDetails } from "./extra.ts";
 import { demo } from "./demo.ts";
 import { Foreign } from "./foreign.ts";
 import { cfgRef } from "./ui.ts";
+import * as P from "./plan.ts";
 import { shade, shadeCss } from "./shade.ts";
 import { menuCss, openMenu } from "./menu.ts";
 
@@ -35,7 +36,7 @@ export class RondoCard extends LitElement {
   static getStubConfig() { return {}; }
   setConfig(c: Obj) { validate(c); this.raw_ = c; this._c = merged(c); this.toggleAttribute("part", KINDS.includes(c.kind)); }
   getCardSize() { return this._c?.size === "large" ? 4 : 1; }
-  getGridOptions() { const s = this._c?.size; if (KINDS.includes(this._c?.kind)) return { columns: "full", rows: "auto", min_columns: 6 }; return { columns: s === "mini" ? 2 : s === "half" ? 6 : 12, rows: "auto", min_columns: s === "mini" ? 1 : s === "half" ? 4 : 6 }; }
+  getGridOptions() { const s = this._c?.size; if (this._c?.kind === "trade") return { columns: 12, rows: "auto", min_columns: 6 }; if (KINDS.includes(this._c?.kind)) return { columns: "full", rows: "auto", min_columns: 6 }; return { columns: s === "mini" ? 2 : s === "half" ? 6 : 12, rows: "auto", min_columns: s === "mini" ? 1 : s === "half" ? 4 : 6 }; }
   private onSet = () => { if (this.rooms !== live.rooms && this.raw_) { this.rooms = live.rooms; this._c = merged(this.raw_); } this.requestUpdate(); };
   connectedCallback() {
     super.connectedCallback(); if (this.raw_) this._c = merged(this.raw_); settings.addEventListener("change", this.onSet);
@@ -317,6 +318,7 @@ export class RondoCard extends LitElement {
       return html`<div class="lab"><span>${b.name ?? x.name}</span><b class=${L ? "lk" : ""}>${dead ? t("Nicht erreichbar") : L ? html`<ha-icon icon="mdi:motion-sensor-off"></ha-icon>${t("Gesperrt")} ${this.until()}` : !this.bare && r.motion.some((e) => H.isOn(h, e)) ? t("Bewegung erkannt") : t("Aktiv")}</b></div>
         <div class="chips">${chip("Aktiv", false, !L && !dead)}${live.server || h.demo ? html`${chip("30 Min.", { minutes: 30 }, false)}${chip("2 Std.", { minutes: 120 }, false)}${chip("Bis morgen", { until: "06:00:00" }, false)}` : nothing}${chip(live.server || h.demo ? "Dauerhaft" : "Sperren", {}, L && !end)}</div>`;
     }
+    if (x.word === "plan") return this.plans();
     if (x.word === "tilt") {
       if (x.fns.length) return html`${fns(x.fns)}`;
       const ids = this.e.r.covers.filter((id) => (H.attr(h, id).supported_features ?? 0) & 48); if (!ids.length) return nothing;
@@ -387,6 +389,13 @@ export class RondoCard extends LitElement {
       ${q ? html`<div class="ctl">${this.round("mdi:minus", t("Weniger"), step(-1))}${q.id === "temp" ? this.goal(q) : this.slider(q)}${this.round("mdi:plus", t("Mehr"), step(1))}</div>` : nothing}
       ${pick("hvac_mode", "Betriebsart", a.hvac_modes, st.state, hvacIcon)}${full ? html`${pick("fan_mode", "Lüfter", a.fan_modes, a.fan_mode, (m) => this.modeIcon("fan_mode", m))}${rest}${tiles.length ? html`<div class="tiles">${tiles}</div>` : nothing}` : nothing}`;
   }
+  /** Zeitpläne der Kachel: Uhr öffnet, Schalter hält an. Steht nur dort, wo es einen Plan gibt oder geben kann. */
+  private plans() {
+    const h = this.hass, c = this._c!, r = this.e.r, K = (c.entity ? [P.kindOf(c.entity)] : [r.climate ? "heat" : undefined, r.covers.length ? "cover" : undefined, r.lights.length && P.planFor(h, "light", c.area, r.lights) ? "light" : undefined]).filter((k): k is P.Kind => !!k); if (!P.canPlan(h)) return nothing;
+    const l = K.map((k) => { const x = P.targetFor(h, k, c), p = x && P.plansOf(h)[x.id]; if (!x || (!p && !P.canEdit(h))) return nothing; const go = () => !this.edit && openWindow(this, { kind: "plan", plan: k, target: x }, h);
+      return html`<div class="ctl"><button class="s flat pn ${p?.enabled ? "on" : ""}" style="--k:${P.KIND[k].c}" @click=${go}><span><ha-icon .icon=${p ? "mdi:clock-outline" : "mdi:clock-plus-outline"}></ha-icon>${t(k === "heat" ? "Heizplan" : K.length > 1 ? P.KIND[k].plan : "Zeitplan")}</span><b>${p ? P.nextText(h, p, this.e.o.cover) : t("anlegen")}</b></button>${p ? html`<button class="tog" role="switch" aria-checked=${p.enabled} aria-label="${t(P.KIND[k].plan)}" @click=${() => { if (this.edit) return; this.haptic(); P.planState(h, p.id, { enabled: !p.enabled }); }}></button>` : nothing}</div>`; }).filter((x) => x !== nothing);
+    return l.length ? html`${l}` : nothing;
+  }
   /** Einzelnes Gerät als Regler mit Schalter. */
   private lamp(id: string, n = this.shortName(id), b: Obj = {}) {
     const f = H.fnsOf(this.hass, [id], this.e.o)[0], on = H.isOn(this.hass, id) && !H.dead(this.hass, id), c = H.dom(id) === "light" ? (this.e.o.lightColor ? H.lightColor(this.hass, [id]) : "var(--ye)") : f ? this.color(f) : "var(--bl)";
@@ -404,6 +413,7 @@ export class RondoCard extends LitElement {
     const h = this.hass, c = this._c; if (!h || !c) return nothing;
     if (c.kind === "section") return this.section();
     if (c.demo && !h.demo) return html`<rondo-card .hass=${demo.hass(h)} ?edit=${this.edit} .preview=${this.preview} .sel=${this.sel} .expanded=${this.expanded} @hass-more-info=${(e: Event) => noDetails(this, e)} ${cfgRef(c)}></rondo-card>`;
+    if (c.kind === "trade") return html`<rondo-trade .hass=${h} .config=${c} ?edit=${this.edit}></rondo-trade>`;
     if (KINDS.includes(c.kind)) return html`<rondo-extra .hass=${h} .config=${c} ?edit=${this.edit} ?preview=${this.preview} .sel=${this.sel}></rondo-extra>`;
     if (!c.area && !c.entity) return html`<div class="t"><div class="r"><span class="sym" style="--c:var(--bl)"><ha-icon icon="mdi:shape-plus-outline"></ha-icon></span><span class="tx"><b>Rondo</b><span>${t("Raum oder Gerät wählen")}</span></span></div></div>`;
     this.fns = [];
@@ -455,6 +465,7 @@ export class RondoCard extends LitElement {
     .in{padding:8px 10px 14px;display:grid;gap:9px}.in:empty{padding:0}.fi{display:grid;gap:9px;transition:opacity .2s}
     .s{position:relative;height:42px;min-width:0;border-radius:min(21px,var(--r));overflow:hidden;background:var(--trk);display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 15px;font-size:13.5px;font-weight:580;width:100%;cursor:ew-resize}.s>span,.s>b{position:relative;white-space:nowrap}.s>span{overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:9px;--mdc-icon-size:19px}.s b{font-weight:660;font-variant-numeric:tabular-nums}
     .s.flat{cursor:default}button.s{cursor:pointer}.s.ink{color:#15161a}.tg.on{background:color-mix(in srgb,var(--k) 38%,var(--trk))}
+    .pn.on{background:color-mix(in srgb,var(--k) 24%,var(--trk))}.pn b{overflow:hidden;text-overflow:ellipsis}.tog{width:46px;height:28px;border-radius:14px;background:#6b6e78;position:relative;flex:none;margin:0 4px}.tog::after{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .2s}.tog[aria-checked=true]{background:var(--gr)}.tog[aria-checked=true]::after{transform:translateX(18px)}
     .bare{display:grid;gap:9px}.opt{display:grid;gap:7px}.iseg{display:flex;gap:3px;padding:4px;border-radius:min(24px,var(--r));background:var(--trk)}.iseg button{flex:1;height:40px;min-width:0;border-radius:min(20px,var(--r));display:grid;place-items:center;color:var(--mut);--mdc-icon-size:20px;transition:background .2s,color .2s}.iseg [aria-pressed=true]{background:var(--k);color:#0a0b0d}
     .dd{font:inherit;color:var(--ink);background:var(--trk);border:0;border-radius:min(21px,var(--r));height:42px;padding:0 14px;width:100%}.dd{display:flex;align-items:center;gap:10px;font-weight:580;--mdc-icon-size:20px}.dd span{flex:1;text-align:left}
     .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:7px}.tile{height:62px;border-radius:min(20px,var(--r));background:var(--trk);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:12px;font-weight:560;color:var(--mut);--mdc-icon-size:20px;white-space:nowrap}.tile[aria-pressed=true]{background:color-mix(in srgb,var(--k) 34%,var(--trk));color:var(--ink)}

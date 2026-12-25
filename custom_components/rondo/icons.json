@@ -1,1 +1,1 @@
-{"services":{"lock":{"service":"mdi:motion-sensor-off"},"unlock":{"service":"mdi:motion-sensor"}}}
+{"services": {"lock": {"service": "mdi:motion-sensor-off"}, "unlock": {"service": "mdi:motion-sensor"}, "set_house": {"service": "mdi:home-thermometer"}}}

@@ -51,6 +51,33 @@
           "description": "Turn on if the detector is locked while the switch is off."
         }
       }
+    },
+    "set_house": {
+      "name": "Set house",
+      "description": "Changes what holds for all heating schedules in the house.",
+      "fields": {
+        "mode": {
+          "name": "Mode",
+          "description": "Home, away, night or holiday."
+        },
+        "offset": {
+          "name": "Offset",
+          "description": "Makes all heating schedules warmer or colder by this much."
+        }
+      }
+    }
+  },
+  "entity": {
+    "switch": {
+      "plan_heat": {
+        "name": "Heating schedule {name}"
+      },
+      "plan_cover": {
+        "name": "Shade schedule {name}"
+      },
+      "plan_light": {
+        "name": "Light schedule {name}"
+      }
     }
   }
 }

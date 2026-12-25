@@ -9,7 +9,7 @@ const base = { type: "custom:rondo-card", area: "kitchen", slider: "light.ceilin
 const opt: any = { cover: "closed", angle: "deg", angle0: 90, angle100: 0, lightColor: true };
 /** Erfundenes Haus. Jeder Raum ist anders ausgestattet. */
 const house = (ents: Record<string, any>) => {
-  const h: any = { states: {}, entities: {}, devices: {}, areas: { a: { name: "Küche" } }, calls: [] as any[], callService: (...x: any[]) => h.calls.push(x) };
+  const h: any = { states: {}, entities: {}, devices: {}, areas: { a: { area_id: "a", name: "Küche" } }, calls: [] as any[], callService: (...x: any[]) => h.calls.push(x) };
   for (const [id, e] of Object.entries(ents)) { h.states[id] = { state: e.s ?? "on", attributes: e.a ?? {} }; h.entities[id] = { entity_id: id, area_id: e.area === null ? null : "a", device_id: e.d, entity_category: e.cat }; }
   return h;
 };
@@ -82,7 +82,7 @@ test("Schalten je Geräteart", () => { const h = house({ "light.x": { s: "off" }
 
 test("Jeder Text ist übersetzt", () => {
   const miss = new Set<string>();
-  for (const f of readdirSync("src")) { const s = readFileSync("src/" + f, "utf8"); for (const m of s.matchAll(/\bt\("([^"]+)"\)/g)) if (!(m[1] in EN)) miss.add(m[1]); for (const m of s.matchAll(/\b(?:l|ph|n): "([^"]+)"/g)) if (!(m[1] in EN)) miss.add(m[1]); }
+  for (const f of readdirSync("src")) { const s = readFileSync("src/" + f, "utf8"); for (const m of s.matchAll(/\bt\("([^"]+)"\)/g)) if (!(m[1] in EN)) miss.add(m[1]); for (const m of s.matchAll(/(?<![\w.])t\(([^()]*\?[^()]*)\)/g)) for (const q of m[1].split("?").slice(1).join("?").matchAll(/"([^"]+)"/g)) if (!(q[1] in EN) && !/^[a-z_]{1,8}$/.test(q[1])) miss.add(q[1]); for (const m of s.matchAll(/\b(?:l|ph|n): "([^"]+)"/g)) if (!(m[1] in EN)) miss.add(m[1]); }
   for (const [n] of Object.values(SECTIONS)) if (!(n in EN)) miss.add(n);
   assert.deepEqual([...miss], []);
 });
@@ -110,3 +110,26 @@ test("Sperrdauer: Regler, Ende und Dauerhaft", () => {
 test("Steckdose fragt nur, wenn sie an ist, ein Lichtschalter nie", () => { const h = house({ "switch.steckdose_theke": { s: "on" }, "switch.pumpe": { s: "on" }, "switch.outlet_b": { s: "off" }, "switch.m_sperre": { s: "on", a: { device_class: "outlet" } } }); assert.equal(outletOn(h, ["switch.steckdose_theke"]), true); assert.equal(outletOn(h, ["switch.pumpe"]), false); assert.equal(outletOn(h, ["switch.outlet_b"]), false); assert.equal(outletOn(h, ["switch.m_sperre"]), false); });
 test("Thermometer nur mit Regler, nicht bei bloßem Fühler", () => { const s = settings.all, a = house({ "sensor.t": { s: "21", a: { device_class: "temperature" } } }), b = house({ "climate.x": { s: "heat", a: { supported_features: 1 } } }); assert.deepEqual(effective(a, { area: "a" }, s).buttons, []); assert.deepEqual(effective(b, { area: "a" }, s).buttons, ["temperature"]); });
 test("Gemeinsamer Raum, Abweichung der Kachel gewinnt", () => { live.rooms = { a: { icon: "mdi:stove", buttons: ["light"], size: "mini" } }; assert.deepEqual(merged({ area: "a", icon: "mdi:x" }), { icon: "mdi:x", buttons: ["light"], area: "a" }); assert.deepEqual(merged({ area: "b" }), { area: "b" }); live.rooms = {}; });
+
+import * as P from "../src/plan.ts";
+const sun = { rise: 501, set: 989 }, day = [{ t: 360, v: 22.5 }, { t: 510, v: 20 }, { t: 990, v: 22 }, { t: 1350, v: 17 }], plan = (points: any[], days = [0, 1, 2, 3, 4, 5, 6]): any => ({ id: "heat:a", kind: "heat", area: "a", entities: ["climate.x"], enabled: true, programs: [{ days, points }] });
+test("Tagesplan: vor dem ersten Punkt gilt der letzte vom Vortag", () => {
+  const l = P.segs(plan(day), 0, sun); assert.deepEqual(l.map((x) => [x.a, x.e, x.v]), [[0, 360, 17], [360, 510, 22.5], [510, 990, 20], [990, 1350, 22], [1350, 1440, 17]]); assert.equal(l[0].i, -1);
+  assert.equal(P.valueAt(plan(day), 0, 700, sun), 20); assert.deepEqual(P.segs(plan([{ t: 0, v: 20 }]), 3, sun).map((x) => [x.a, x.e]), [[0, 1440]]);
+  const week = { ...plan(day, [0, 1, 2, 3, 4]), programs: [{ days: [0, 1, 2, 3, 4], points: day }] }; assert.deepEqual(P.segs(week, 6, sun).map((x) => [x.a, x.e, x.v]), [[0, 1440, 17]]);
+});
+test("Sonnenzeiten wandern mit und lassen sich verschieben", () => { const p = { sun: "set" as const, o: 30, v: 0 }; assert.equal(P.minute(p, sun), 1019); assert.deepEqual(P.moveTo(p, 1034, sun), { sun: "set", o: 45, v: 0 }); assert.equal(P.minute(P.moveTo({ t: 60, v: 1 }, 2000, sun), sun), 1439); });
+test("Tage teilen sich ein Programm, wenn sie gleich sind", () => {
+  const a = P.setDays(plan(day), [5, 6], [{ t: 480, v: 22 }]); assert.deepEqual(a.programs.map((x) => x.days), [[0, 1, 2, 3, 4], [5, 6]]); assert.equal(P.setDays(a, [5, 6], day).programs.length, 1);
+  assert.equal(P.span([0, 1, 2, 3, 4]), "Mo bis Fr"); assert.equal(P.span([5, 6]), "Sa, So"); assert.equal(P.span([6, 0, 1, 2, 3, 4, 5]), "Jeden Tag");
+});
+test("Gemeinsam verschieben hält Grenzen ein", () => { assert.deepEqual(P.shift(day, 15, 0.5, "heat", sun)[0], { t: 375, v: 23 }); assert.equal(P.shift([{ t: 0, v: 99 }], 0, 5, "cover", sun)[0].v, 100); assert.equal(P.shift([{ t: 10, v: "off" }], 0, 5, "heat", sun)[0].v, "off"); });
+test("Raumthermostat ersetzt seine Geräte im Raum", () => {
+  const h = house({ "climate.room": { s: "heat", a: { members: ["climate.a", "climate.b"], supported_features: 1 } }, "climate.a": { s: "heat", a: { supported_features: 1 } }, "climate.b": { s: "off", a: { supported_features: 1 } } }); live.thermostats = { a: { entity_id: "climate.room", heat: ["climate.a"], assist: ["climate.b"], cool: [] } };
+  const r = discover(h, { area: "a" }); assert.equal(r.climate, "climate.room"); assert.ok(!r.all.includes("climate.a")); assert.deepEqual(P.roomTarget(h, "heat", { area: "a" })!.entities, ["climate.room"]); assert.deepEqual(P.targets(h, "heat").map((x) => x.id), ["heat:a"]); live.thermostats = {};
+});
+test("Ohne Integration gibt es keine Zeitpläne, für Schloss und Tor nie", () => {
+  const h = house({ "cover.tor": { a: { device_class: "garage", supported_features: 15 } }, "cover.r": { a: { supported_features: 15 } } }), s = settings.all; h.user = { is_admin: true };
+  assert.ok(!effective(h, { area: "a" }, s).footer.includes("plan")); live.server = true; assert.ok(effective(h, { area: "a" }, s).footer.includes("plan")); assert.ok(!effective(h, { entity: "cover.tor" }, s).footer.includes("plan")); assert.deepEqual(P.targets(h, "cover").flatMap((x) => x.entities), ["cover.r"]); live.server = false;
+});
+test("Schrift auf Farbflächen bleibt lesbar", () => { const h = house({}), L = (c: number[]) => { const f = (v: number) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); }; for (const [k, l] of [["heat", [15, 17, 18, 19, 20, 21, 22, 24, "off"]], ["cover", [0, 25, 50, 75, 100]], ["light", [0, 5, 40, 100]]] as any) for (const v of l) { const c = P.rgb(h, k, v), ink = P.inkOn(c) === "#fff" ? 1 : 0, a = L(c); assert.ok((Math.max(a, ink) + 0.05) / (Math.min(a, ink) + 0.05) >= 4.4, `${k} ${v}`); } });

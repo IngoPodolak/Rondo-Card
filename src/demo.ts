@@ -3,6 +3,8 @@ import type { Obj } from "./config.ts";
 import type { Hass } from "./ha.ts";
 import { settings } from "./settings.ts";
 import { t } from "./i18n.ts";
+import { live } from "./config.ts";
+import { dayPoints, minute, nowMin, order, stateOf, today, valueAt, type Plan } from "./plan.ts";
 
 const E = (area: string, s: string, a: Obj = {}, device?: string) => ({ area, s, a, device });
 const build = (): Record<string, ReturnType<typeof E>> => {
@@ -11,7 +13,12 @@ const build = (): Record<string, ReturnType<typeof E>> => {
   return {
     "light.demo_sofa": E("demo_living", "on", lamp(t("Sofa"), true, 2700, 160, true)), "light.demo_table": E("demo_living", "off", lamp(t("Esstisch"), false, 3000, 200)),
     "cover.demo_blind": E("demo_living", "open", { friendly_name: t("Jalousie"), device_class: "blind", supported_features: 255, current_position: 60, current_tilt_position: 50 }),
-    "climate.demo_heating": E("demo_living", "heat", { friendly_name: t("Heizung"), hvac_modes: ["off", "heat", "auto"], hvac_action: "heating", current_temperature: 21.4, temperature: 22, min_temp: 7, max_temp: 30, target_temp_step: 0.5, supported_features: 385 }),
+"climate.demo_heating": E("demo_living", "heat", { friendly_name: t("Thermostat"), hvac_modes: ["off", "heat", "cool", "heat_cool"], hvac_action: "heating", current_temperature: 21.4, temperature: 22, min_temp: 7, max_temp: 30, target_temp_step: 0.5, supported_features: 385, members: ["climate.demo_floor", "climate.demo_radiator", "climate.demo_split"], area_id: "demo_living", helping: false }),
+    "climate.demo_floor": E("demo_living", "heat", { friendly_name: t("Fußbodenheizung"), icon: "mdi:heating-coil", hvac_modes: ["off", "heat"], hvac_action: "heating", current_temperature: 21.4, temperature: 22, min_temp: 7, max_temp: 30, supported_features: 1 }),
+    "climate.demo_radiator": E("demo_living", "off", { friendly_name: t("Heizkörper"), hvac_modes: ["off", "heat"], hvac_action: "off", current_temperature: 21.4, temperature: 22, min_temp: 7, max_temp: 30, supported_features: 1 }),
+    "climate.demo_split": E("demo_living", "off", { friendly_name: t("Klima"), hvac_modes: ["off", "heat", "cool"], hvac_action: "off", current_temperature: 21.4, temperature: 22, min_temp: 16, max_temp: 30, supported_features: 1 }),
+    "climate.demo_kitchen_h": E("demo_kitchen", "heat", { friendly_name: t("Heizkörper"), hvac_modes: ["off", "heat"], hvac_action: "idle", current_temperature: 22.1, temperature: 21, min_temp: 7, max_temp: 30, target_temp_step: 0.5, supported_features: 385 }),
+    "climate.demo_bath_h": E("demo_bath", "heat", { friendly_name: t("Heizkörper"), hvac_modes: ["off", "heat"], hvac_action: "heating", current_temperature: 23.4, temperature: 24, min_temp: 7, max_temp: 30, target_temp_step: 0.5, supported_features: 385 }),
     "sensor.demo_living_t": E("demo_living", "21.4", sens(t("Temperatur"), "temperature", "°C")), "sensor.demo_living_h": E("demo_living", "45", sens(t("Luftfeuchte"), "humidity", "%")),
     "binary_sensor.demo_living_m": E("demo_living", "on", bin(t("Bewegungsmelder"), "motion"), "m1"), "number.demo_hold": E("demo_living", "120", { friendly_name: t("Nachlauf"), min: 10, max: 600, step: 10, unit_of_measurement: "s" }, "m1"),
     "switch.demo_living_guard": E("demo_living", "off", { friendly_name: t("Melder Sperre"), demo_guard: true }), "media_player.demo_speaker": E("demo_living", "playing", { friendly_name: t("Lautsprecher"), volume_level: 0.35, supported_features: 16389 }),
@@ -30,9 +37,36 @@ export const DEMO_AREAS: Record<string, [string, string]> = { demo_living: ["Woh
 class Demo {
   private real: any; private h: any; private states: Obj = {}; private entities: Obj = {}; private areas: Obj = {}; private devices: Obj = {}; private locks: Obj = {};
   private move = new Map<string, any>(); private timers = new Map<string, any>(); private lang = "";
+  private plans: Record<string, Plan> = {}; private paused: Obj = {}; private house: Obj = { offset: 0, mode: "home", temps: { away: 18, night: 17, holiday: 16 } }; private therm: Obj = { demo_living: { entity_id: "climate.demo_heating", heat: ["climate.demo_floor"], assist: ["climate.demo_radiator", "climate.demo_split"], cool: ["climate.demo_split"], boost: 1.5, pause: true, windows: [] } }; private clock?: any; private last = -1;
+  private seed() {
+    const all = [0, 1, 2, 3, 4, 5, 6], P = (id: string, kind: Plan["kind"], area: string, entities: string[], programs: Plan["programs"]) => (this.plans[id] = { id, kind, area, entities, enabled: true, programs });
+    P("heat:demo_living", "heat", "demo_living", ["climate.demo_heating"], [{ days: [0, 1, 2, 3, 4], points: [{ t: 360, v: 22.5 }, { t: 510, v: 20 }, { t: 990, v: 22 }, { t: 1350, v: 17 }] }, { days: [5, 6], points: [{ t: 480, v: 22 }, { t: 1380, v: 17 }] }]);
+    P("heat:demo_kitchen", "heat", "demo_kitchen", ["climate.demo_kitchen_h"], [{ days: all, points: [{ t: 360, v: 21 }, { t: 510, v: 19.5 }, { t: 1020, v: 21 }, { t: 1320, v: 17 }] }]);
+    P("cover:demo_living", "cover", "demo_living", ["cover.demo_blind"], [{ days: all, points: [{ sun: "rise", o: 0, v: 100 }, { t: 690, v: 55, tilt: 50 }, { t: 900, v: 100 }, { sun: "set", o: 30, v: 0 }] }]);
+    P("cover:demo_kitchen", "cover", "demo_kitchen", ["cover.demo_shutter"], [{ days: all, points: [{ sun: "rise", o: 0, v: 100 }, { sun: "set", o: 30, v: 0 }] }]);
+    this.clock = setInterval(() => this.tick(), 20000);
+  }
+  private get sun() { return live.sun ?? { rise: 500, set: 990 }; }
+  /** Das Demohaus schaltet seine Pläne selbst, solange die Seite offen ist. */
+  private tick() { const m = nowMin(); if (m === this.last) return; this.last = m; for (const p of Object.values(this.plans)) if (stateOf(p, this.sun, this.paused[p.id])!.blocked === null && order(dayPoints(p, today()), this.sun).some((x) => minute(x, this.sun) === m)) this.run(p); this.h = undefined; this.done(); }
+  private run(p: Plan) { const v = valueAt(p, today(), nowMin(), this.sun); if (v === undefined) return; for (const id of p.entities) { if (p.kind === "heat") { if (v === "off") this.call("climate", "set_hvac_mode", { entity_id: id, hvac_mode: "off" }); else { if (this.states[id]?.state === "off") this.put(id, "heat"); this.call("climate", "set_temperature", { entity_id: id, temperature: this.house.mode === "home" ? v + this.house.offset : this.house.temps[this.house.mode] }); } } else if (p.kind === "cover") this.call("cover", "set_cover_position", { entity_id: id, position: v === "off" ? 0 : v }); else this.call("light", v ? "turn_on" : "turn_off", { entity_id: id, brightness_pct: v }); } }
+  /** Dieselben Befehle wie an die Integration, nur im Browser. */
+  private async ws(m: Obj): Promise<any> {
+    if (m.type === "rondo/plans") { const P = { ...this.plans }; for (const id of m.remove ?? []) delete P[id]; for (const p of m.save ?? []) P[p.id] = structuredClone(p); this.plans = P; for (const p of m.save ?? []) if (p.kind === "heat" && p.enabled) this.run(p); }
+    else if (m.type === "rondo/plan_state") { if (m.enabled !== undefined) { this.plans = { ...this.plans, [m.plan_id]: { ...this.plans[m.plan_id], enabled: m.enabled } }; delete this.paused[m.plan_id]; if (m.enabled && this.plans[m.plan_id].kind === "heat") this.run(this.plans[m.plan_id]); } if ("pause" in m) this.paused[m.plan_id] = m.pause; }
+    else if (m.type === "rondo/house") { const { type, ...x } = m; this.house = { ...this.house, ...x, temps: { ...this.house.temps, ...x.temps } }; for (const p of Object.values(this.plans)) if (p.kind === "heat" && p.enabled) this.run(p); }
+    else if (m.type === "rondo/thermostat") { const T = { ...this.therm }; if (m.config) T[m.area_id] = { ...m.config, entity_id: "climate.demo_heating" }; else delete T[m.area_id]; this.therm = T; this.put("climate.demo_heating", undefined, { members: m.config ? [...new Set([...m.config.heat, ...m.config.assist, ...m.config.cool])] : [] }); this.room(); }
+    else throw new Error("demo"); this.h = undefined; this.done();
+  }
+  /** Raumthermostat des Demohauses verteilt die Arbeit. */
+  private room() {
+    const s = this.states["climate.demo_heating"], c = this.therm.demo_living; if (!s || !c) return; const a = s.attributes, d = a.temperature - a.current_temperature, m = s.state, cool = m === "cool" || (m === "heat_cool" && d < -2), warm = m !== "off" && !cool, help = warm && d > c.boost;
+    for (const id of a.members) { const on = cool ? c.cool.includes(id) : warm && (c.heat.includes(id) || (help && c.assist.includes(id))); this.put(id, on ? (cool ? "cool" : "heat") : "off", { temperature: a.temperature, hvac_action: !on ? "off" : cool ? (d < 0 ? "cooling" : "idle") : d > 0 ? "heating" : "idle" }); }
+    this.put("climate.demo_heating", undefined, { helping: help, hvac_action: m === "off" ? "off" : cool ? (d < 0 ? "cooling" : "idle") : d > 0 ? "heating" : "idle" });
+  }
   /** Sprache, Design und Formatierung kommen vom echten Home Assistant, Geräte und Aktionen nicht. */
   hass(real: Hass): Hass {
-    const l = real?.locale?.language ?? "de";
+    const l = real?.locale?.language ?? "de"; if (!this.clock) this.seed();
     if (l !== this.lang) {
       this.lang = l;
       for (const [id, e] of Object.entries(build())) {
@@ -43,7 +77,7 @@ class Demo {
       for (const [id, [n, icon]] of Object.entries(DEMO_AREAS)) this.areas[id] = { area_id: id, name: t(n), icon };
       this.h = undefined;
     }
-    if (!this.h || this.real !== real) { this.real = real; this.h = { demo: true, sky: real.states, states: this.states, entities: this.entities, devices: this.devices, areas: this.areas, floors: {}, locks: this.locks, locale: real.locale, language: real.language, config: real.config, themes: real.themes, user: real.user, localize: real.localize, formatEntityState: real.formatEntityState, formatEntityAttributeValue: real.formatEntityAttributeValue, callService: (d: string, s: string, x: Obj) => this.call(d, s, x), callWS: () => Promise.reject(new Error("demo")) }; }
+    if (!this.h || this.real !== real) { this.real = real; this.h = { demo: true, sky: real.states, states: this.states, entities: this.entities, devices: this.devices, areas: this.areas, floors: {}, locks: this.locks, thermostats: this.therm, house: this.house, sun: this.sun, plans: Object.fromEntries(Object.entries(this.plans).map(([id, p]) => [id, { ...p, state: stateOf(p, this.sun, this.paused[id]) }])), locale: real.locale, language: real.language, config: real.config, themes: real.themes, user: real.user, localize: real.localize, formatEntityState: real.formatEntityState, formatEntityAttributeValue: real.formatEntityAttributeValue, callService: (d: string, s: string, x: Obj) => this.call(d, s, x), callWS: (m: Obj) => this.ws(m) }; }
     return this.h;
   }
   private put(id: string, state?: string, a: Obj = {}) { const s = this.states[id]; if (!s) return; this.states = { ...this.states, [id]: { ...s, state: state ?? s.state, attributes: { ...s.attributes, ...a }, last_changed: new Date().toISOString() } }; this.h = undefined; }
@@ -74,7 +108,7 @@ class Demo {
         else if (/tilt/.test(s)) this.put(id, undefined, { current_tilt_position: s === "open_cover_tilt" ? 100 : s === "close_cover_tilt" ? 0 : x.tilt_position ?? a.current_tilt_position });
       } else if (k === "climate") {
         if (s === "set_temperature") this.put(id, undefined, { temperature: x.temperature }); else if (s === "set_hvac_mode") this.put(id, x.hvac_mode); else if (s === "turn_off") this.put(id, "off"); else if (s === "turn_on") this.put(id, a.hvac_modes[1]); else this.put(id, undefined, Object.fromEntries(Object.entries(x).filter(([q]) => q !== "entity_id")));
-        this.heat(id);
+        if (id === "climate.demo_heating") this.room(); else this.heat(id);
       } else if (k === "lock") this.put(id, s === "lock" ? "locked" : "unlocked");
       else if (k === "media_player") this.put(id, s === "volume_set" ? undefined : st.state === "playing" ? "paused" : "playing", s === "volume_set" ? { volume_level: x.volume_level } : {});
       else if (k === "fan") { const p = s === "set_percentage" ? x.percentage : s === "turn_off" || (s === "toggle" && on) ? 0 : 50; this.put(id, p ? "on" : "off", { percentage: p }); }

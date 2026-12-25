@@ -19,12 +19,23 @@ Round tiles for Home Assistant. One tile per room or device, set up by tapping a
 - **Heating and air conditioning** show a bar for how close the room is to its target. Green means reached. Minus and plus change it.
 - **Window scene** for shutters and external blinds with the sun position and weather from Home Assistant.
 - **Outlets, heating and air conditioning ask before they are switched off.** You can turn that off.
+- **Schedules** for heating, shading and light, for one room, one device or all rooms at once. The day is a curve you drag. Sunrise and sunset, conditions, open windows and a switch for every schedule are included.
+- **Room thermostat** joins several heating and cooling devices of a room into one. Rondo decides which device works, and heating and cooling never run at the same time.
+- **Trade tiles** for heating, shading, light, and windows and doors in the whole house, with home, away, night and holiday.
 - **Lock motion detectors** for 30 minutes, 2 hours, until tomorrow or permanently, with a switch, a helper or an automation.
 - **Navigation bar, button row and free windows.** A free window holds any card and can open by itself, for example when the doorbell rings. Any other card opens it by navigating to `#short-name`.
 - **Room beside the list** for tablet and desktop. If the screen is too narrow, the room opens as a pop-up.
 - **Demo home:** invented rooms and devices to try things out. They live in the browser only and switch nothing.
 - **Looks:** standard, OLED and frosted glass, each for dark and light themes.
 - German and English.
+
+## Schedules
+
+The clock appears in the expanded tile and in the pop-up, only where a schedule runs or is possible. Schedules run inside Home Assistant, so no dashboard has to be open. After a restart Rondo catches up on what it missed. If you switch a heater off by hand, it stays off until the next morning. Garage doors, gates and locks never get a schedule.
+
+Every schedule is also a switch in Home Assistant. `rondo.set_house` changes the house mode and makes all heating schedules warmer or colder, for example from an automation.
+
+![Schedule](docs/plan.png)
 
 ## Editor
 

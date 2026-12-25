@@ -19,12 +19,23 @@ Runde Kacheln für Home Assistant. Eine Kachel je Raum oder Gerät, eingerichtet
 - **Heizung und Klima** zeigen als Balken, wie nah der Raum an der Solltemperatur ist. Erreicht heißt grün. Gestellt wird mit Minus und Plus.
 - **Fensterbild** bei Rollladen und Raffstore mit Sonnenstand und Wetter aus Home Assistant.
 - **Vor dem Ausschalten von Steckdosen, Heizung und Klima** fragt Rondo ebenfalls. Das lässt sich abstellen.
+- **Zeitpläne** für Heizung, Beschattung und Licht, für einen Raum, ein Gerät oder alle Räume auf einmal. Der Tag ist eine Kurve zum Ziehen. Auf- und Untergang, Bedingungen, offene Fenster und ein Schalter je Plan sind dabei.
+- **Raumthermostat** verbindet mehrere Heiz- und Kühlgeräte eines Raums zu einem. Rondo entscheidet, welches Gerät arbeitet, Heizen und Kühlen laufen nie gleichzeitig.
+- **Kacheln je Gewerk** für Heizung, Beschattung, Licht sowie Fenster und Türen im ganzen Haus, mit Zuhause, Unterwegs, Nacht und Urlaub.
 - **Bewegungsmelder sperren** für 30 Minuten, 2 Stunden, bis morgen oder dauerhaft, über einen Schalter, einen Helfer oder eine Automation.
 - **Navigationsleiste, Knopfreihe und freie Fenster.** Ein freies Fenster nimmt jede Karte auf und öffnet sich auf Wunsch von selbst, etwa bei der Türklingel. Jede andere Karte öffnet es über die Navigation nach `#kurzname`.
 - **Raum neben der Liste** für Tablet und Desktop. Ist der Bildschirm zu schmal, öffnet sich der Raum als Pop-up.
 - **Demohaus:** erfundene Räume und Geräte zum Ausprobieren. Sie leben nur im Browser und schalten nichts.
 - **Stile:** Standard, OLED und Milchglas, jeweils für dunkles und helles Design.
 - Deutsch und Englisch.
+
+## Zeitpläne
+
+Die Uhr steht in der ausgeklappten Kachel und im Pop-up, und nur dort, wo ein Plan läuft oder möglich ist. Die Pläne laufen in Home Assistant, es muss also kein Dashboard offen sein. Nach einem Neustart holt Rondo Verpasstes nach. Wer eine Heizung von Hand ausschaltet, hat sie bis zum nächsten Morgen aus. Garagentore, Tore und Schlösser bekommen nie einen Zeitplan.
+
+Jeder Plan ist auch ein Schalter in Home Assistant. `rondo.set_house` ändert den Hausmodus und macht alle Heizpläne wärmer oder kälter, zum Beispiel aus einer Automation.
+
+![Zeitplan](docs/plan.png)
 
 ## Editor
 

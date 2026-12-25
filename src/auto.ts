@@ -2,9 +2,10 @@
 import { MAX_BUTTONS, expand, list, live, type Obj } from "./config.ts";
 import { areaOf, attr, canStop, critical, discover, dom, fnsOf, guarded, label, type Fn, type Hass, type Opt, powerOf, type Room } from "./ha.ts";
 import { t } from "./i18n.ts";
+import { canPlan, planFor } from "./plan.ts";
 
 export const optOf = (c: Obj, s: Obj): Opt => ({ ...(s as any), cover: c.cover && c.cover !== "global" ? c.cover : s.cover, shade: c.shade, lightColor: s.light_color });
-export const WORDS = ["light", "cover", "temperature", "color", "power", "up", "stop", "down", "minus", "plus", "brightness", "white", "presets", "tilt", "lamps", "climate", "hvac", "fanmode", "motion"];
+export const WORDS = ["light", "cover", "temperature", "color", "power", "up", "stop", "down", "minus", "plus", "brightness", "white", "presets", "tilt", "lamps", "climate", "hvac", "fanmode", "motion", "plan"];
 /** Bereiche des Raumfensters. */
 export const SECTIONS: Record<string, [string, string]> = { scenes: ["Szenen", "mdi:palette-outline"], lights: ["Licht", "mdi:lightbulb"], covers: ["Beschattung", "mdi:window-shutter"], climates: ["Klima", "mdi:thermometer"], motions: ["Bewegung", "mdi:motion-sensor"], media: ["Medien", "mdi:speaker"], devices: ["Geräte", "mdi:devices"], power: ["Strom", "mdi:flash"] };
 export interface Target { word: string; ids: string[]; fns: Fn[]; icon: string; name: string }
@@ -36,6 +37,7 @@ export function target(h: Hass, c: Obj, r: Room, o: Opt, entity: string): Target
     case "lamps": return w(L, [], "mdi:lightbulb-group", "Alle Lampen einzeln");
     case "tilt": return w(C, only(C, "tilt"), "mdi:angle-acute", "Winkel");
     case "motion": { const G = r.guards; return w(G.length ? G : r.motion, G.length && (live.server || h.demo) ? [{ id: "lock", ids: G, inv: r.inv }] : [], G.length && guarded(h, r) ? "mdi:motion-sensor-off" : "mdi:motion-sensor", "Bewegungsmelder"); }
+    case "plan": return w([...(r.climate ? [r.climate] : []), ...C, ...L], [], "mdi:clock-outline", "Zeitplan");
     case "power": return w(P, fnsOf(h, P, o), ["scene", "script", "button", "input_button"].includes(dom(P[0])) ? "mdi:play" : dom(P[0]) === "lock" ? "mdi:lock-open-variant" : "mdi:power", "Schalten");
     case "up": return w(C, [], "mdi:arrow-up", "Auf");
     case "stop": return w(C, [], "mdi:stop", "Stopp");
@@ -78,6 +80,7 @@ export function autoFooter(h: Hass, c: Obj, r: Room, o: Opt): string[] {
   if (r.covers.length) { out.push("cover"); if (o.shade !== "shutter" && r.covers.some((id) => attr(h, id).supported_features & 240 && (o.shade === "blind" || attr(h, id).device_class === "blind"))) out.push("tilt"); }
   if (r.climate) out.push(c.entity && dom(c.entity) === "climate" ? "climate" : "temperature");
   if (!c.entity) out.push(...r.fans.filter((id) => h.states[id].state !== "unavailable"), ...(r.guards.length ? ["motion"] : []));
+  if (canPlan(h) && !(c.entity && critical(h, c.entity)) && (r.climate || r.covers.length || (r.lights.length && (c.entity || planFor(h, "light", c.area, r.lights))))) out.push("plan");
   if (r.lights.length > 1) out.push("lamps");
   return out;
 }
@@ -95,8 +98,8 @@ export function tracked(h: Hass, c: Obj, e: Eff): string[] {
 }
 /** Bausteine, die der Editor zum Ziehen anbietet. */
 export function palette(h: Hass, c: Obj, e: Eff): { word: string[]; devices: string[] } {
-  const { r, o } = e, ok = (w: string) => { const x = target(h, c, r, o, w); return w === "fanmode" ? !!attr(h, r.climate).fan_modes?.length : ["lamps", "up", "stop", "down", "power", "climate", "hvac", "motion"].includes(w) ? x.ids.length > 0 : w === "temperature" ? !!(r.temp || r.climate || r.temps.length) : w === "light" || w === "cover" ? x.ids.length > 0 : x.fns.length > 0; };
-  const words = c.entity ? ["power", "color", "up", "stop", "down", "minus", "plus", "brightness", "white", "presets", "cover", "tilt", "temperature", "climate", "hvac", "fanmode"] : ["temperature", "cover", "light", "color", "brightness", "white", "presets", "tilt", "lamps", "climate", "hvac", "fanmode", "motion"];
+  const { r, o } = e, ok = (w: string) => { const x = target(h, c, r, o, w); return w === "fanmode" ? !!attr(h, r.climate).fan_modes?.length : ["lamps", "up", "stop", "down", "power", "climate", "hvac", "motion", "plan"].includes(w) ? x.ids.length > 0 : w === "temperature" ? !!(r.temp || r.climate || r.temps.length) : w === "light" || w === "cover" ? x.ids.length > 0 : x.fns.length > 0; };
+  const words = c.entity ? ["power", "color", "up", "stop", "down", "minus", "plus", "brightness", "white", "presets", "cover", "tilt", "temperature", "climate", "hvac", "fanmode", "plan"] : ["temperature", "cover", "light", "color", "brightness", "white", "presets", "tilt", "lamps", "climate", "hvac", "fanmode", "motion", "plan"];
   const area = c.area ?? (c.entity && areaOf(h, c.entity));
   const near = Object.keys(h.states).filter((id) => area && areaOf(h, id) === area && usable(h, id) && !h.entities?.[id]?.entity_category);
   return { word: words.filter((w) => ok(w) && !(["up", "stop", "down"].includes(w) && !r.covers.length)), devices: near };

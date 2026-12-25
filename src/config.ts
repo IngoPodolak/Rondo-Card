@@ -21,9 +21,9 @@ export const DEFAULTS: Record<string, Obj> = {
   items: { show: "auto", color: "auto", visible: "always" },
 };
 /** Bausteine, die keine Kachel sind. */
-export const KINDS = ["nav", "chips", "window", "beside"];
+export const KINDS = ["nav", "chips", "window", "beside", "trade"];
 /** Was die Integration liefert: Räume für alle Dashboards und das Ende von Sperren. Ohne sie bleibt beides leer. */
-export const live: { server: boolean; rooms: Record<string, Obj>; locks: Record<string, { until: string }> } = { server: false, rooms: {}, locks: {} };
+export const live: { server: boolean; rooms: Record<string, Obj>; locks: Record<string, { until: string }>; plans: Record<string, any>; house?: Obj; sun?: Obj; thermostats: Record<string, Obj> } = { server: false, rooms: {}, locks: {}, plans: {}, thermostats: {} };
 export const ROOM_TILE = ["extra", "hide", "lights", "climate", "shade", "cover", "guard", "guard_on", "window"];
 export const ROOM_KEYS = ["name", "icon", "badge", "values", "slider", "buttons", "footer", "popup", ...ROOM_TILE];
 /** Felder, die ein Teil im gemeinsamen Raum belegt. */
@@ -43,8 +43,8 @@ export function compact(kind: string, o: Obj): any {
 export const expand = (kind: string, v: any): Obj => ({ ...DEFAULTS[kind], ...(typeof v === "string" ? { [SHORT[kind]]: v } : v || {}) });
 export const list = (v: any): any[] | undefined => (v === undefined || v === null ? undefined : Array.isArray(v) ? v : [v]);
 
-const TILE = ["area", "entity", "size", "cover", "shade", "climate", "lights", "extra", "hide", "guard", "guard_on", "window", "id", "trigger", "state", "close", "min", "labels", "cards", "tap", "hold"];
-const ORDER = ["type", "kind", "id", "area", "entity", "size", "name", "icon", "items", "badge", "values", "slider", "buttons", "footer", "popup", "extra", "hide", "lights", "climate", "shade", "cover", "tap", "hold"];
+const TILE = ["area", "entity", "size", "cover", "shade", "climate", "lights", "extra", "hide", "guard", "guard_on", "window", "id", "trigger", "state", "close", "min", "labels", "cards", "trade", "tap", "hold"];
+const ORDER = ["type", "kind", "trade", "id", "area", "entity", "size", "name", "icon", "items", "badge", "values", "slider", "buttons", "footer", "popup", "extra", "hide", "lights", "climate", "shade", "cover", "tap", "hold"];
 /** Leere und unbenutzte Felder fallen weg, die Reihenfolge ist immer gleich, Unbekanntes bleibt erhalten. */
 export function tidy(cfg: Obj): Obj {
   const out: Obj = {};

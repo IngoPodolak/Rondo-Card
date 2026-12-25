@@ -51,6 +51,33 @@
           "description": "Einschalten, wenn der Melder gesperrt ist, solange der Schalter aus ist."
         }
       }
+    },
+    "set_house": {
+      "name": "Haus einstellen",
+      "description": "Ändert, was für alle Heizpläne im Haus gilt.",
+      "fields": {
+        "mode": {
+          "name": "Modus",
+          "description": "Zuhause, unterwegs, Nacht oder Urlaub."
+        },
+        "offset": {
+          "name": "Verschiebung",
+          "description": "Alle Heizpläne um so viel Grad wärmer oder kälter."
+        }
+      }
+    }
+  },
+  "entity": {
+    "switch": {
+      "plan_heat": {
+        "name": "Heizplan {name}"
+      },
+      "plan_cover": {
+        "name": "Zeitplan Beschattung {name}"
+      },
+      "plan_light": {
+        "name": "Zeitplan Licht {name}"
+      }
     }
   }
 }

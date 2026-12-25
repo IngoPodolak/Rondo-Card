@@ -8,14 +8,15 @@ from typing import Any
 
 import voluptuous as vol
 
+from homeassistant.auth.permissions.const import POLICY_CONTROL
 from homeassistant.components import websocket_api
 from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import ATTR_ENTITY_ID
+from homeassistant.const import ATTR_ENTITY_ID, Platform, UnitOfTemperature
 from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
@@ -23,11 +24,26 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
-from .const import CARD, DOMAIN, SIGNAL, STORE_KEY, STORE_VERSION, URL
+from .const import CARD, DOMAIN, SIGNAL, SIGNAL_ENTITIES, STORE_KEY, STORE_VERSION, URL
 from .locks import Locks
+from .plans import HOUSE, PLAN, Plans
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 MAX_ROOM = 64 * 1024
+PLATFORMS = [Platform.CLIMATE, Platform.SWITCH]
+MODES = ["home", "away", "night", "holiday"]
+OFFSET = vol.All(vol.Coerce(float), vol.Range(min=-5, max=5))
+THERMOSTAT = vol.Schema(
+    {
+        vol.Optional("heat", default=list): cv.entities_domain("climate"),
+        vol.Optional("assist", default=list): cv.entities_domain("climate"),
+        vol.Optional("cool", default=list): cv.entities_domain("climate"),
+        vol.Optional("windows", default=list): cv.entities_domain("binary_sensor"),
+        vol.Optional("sensor"): cv.entity_id,
+        vol.Optional("boost", default=1.5): vol.All(vol.Coerce(float), vol.Range(min=0.5, max=5)),
+        vol.Optional("pause", default=True): bool,
+    }
+)
 
 TARGET = {
     vol.Required(ATTR_ENTITY_ID): cv.entities_domain(["switch", "input_boolean", "automation"]),
@@ -52,18 +68,49 @@ class Rondo:
         self.hass = hass
         self.store: Store[dict[str, Any]] = Store(hass, STORE_VERSION, STORE_KEY)
         self.rooms: dict[str, dict[str, Any]] = {}
+        self.thermostats: dict[str, dict[str, Any]] = {}
         self.locks = Locks(hass, {}, self.save)
+        self.plans = Plans(hass, {}, {}, {**HOUSE, "temps": dict(HOUSE["temps"])}, self.save)
 
     async def load(self) -> None:
         """Read the store of Home Assistant."""
         data = await self.store.async_load() or {}
         self.rooms = data.get("rooms", {})
         self.locks.data = data.get("locks", {})
+        self.thermostats = data.get("thermostats", {})
+        self.plans.data = data.get("plans", {})
+        self.plans.run = data.get("run", {})
+        if self.hass.config.units.temperature_unit == UnitOfTemperature.FAHRENHEIT:
+            self.plans.house["temps"] = {"away": 64.0, "night": 62.0, "holiday": 60.0}
+        self.plans.house.update(data.get("house", {}))
 
     @callback
     def content(self) -> dict[str, Any]:
-        """Return what gets stored and what the cards see."""
-        return {"rooms": self.rooms, "locks": self.locks.data}
+        """Return what gets stored."""
+        return {
+            "rooms": self.rooms,
+            "locks": self.locks.data,
+            "plans": self.plans.data,
+            "run": self.plans.run,
+            "house": self.plans.house,
+            "thermostats": self.thermostats,
+        }
+
+    @callback
+    def shown(self) -> dict[str, Any]:
+        """Return what the cards see."""
+        registry = er.async_get(self.hass)
+        return {
+            "rooms": self.rooms,
+            "locks": self.locks.data,
+            "plans": self.plans.content(),
+            "house": self.plans.house,
+            "sun": self.plans.sun(),
+            "thermostats": {
+                area: {**config, "entity_id": registry.async_get_entity_id("climate", DOMAIN, f"room_{area}")}
+                for area, config in self.thermostats.items()
+            },
+        }
 
     @callback
     def save(self) -> None:
@@ -94,7 +141,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.services.async_register(DOMAIN, "lock", _lock, LOCK)
     hass.services.async_register(DOMAIN, "unlock", _unlock, vol.Schema(TARGET))
     websocket_api.async_register_command(hass, ws_subscribe)
-    websocket_api.async_register_command(hass, ws_room)
+    async def _house(call: ServiceCall) -> None:
+        _loaded(hass).plans.set_house({k: v for k, v in call.data.items() if k in ("mode", "offset")})
+
+    hass.services.async_register(
+        DOMAIN, "set_house", _house, vol.Schema({vol.Optional("mode"): vol.In(MODES), vol.Optional("offset"): OFFSET})
+    )
+    for command in (ws_room, ws_plans, ws_plan_state, ws_house, ws_thermostat):
+        websocket_api.async_register_command(hass, command)
     await hass.http.async_register_static_paths(
         [StaticPathConfig(URL, str(Path(__file__).parent / "www"), cache_headers=True)]
     )
@@ -121,15 +175,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: RondoEntry) -> bool:
     @callback
     def _start(_hass: HomeAssistant) -> None:
         rondo.locks.start()
+        rondo.plans.start()
 
     entry.async_on_unload(async_at_started(hass, _start))
     entry.async_on_unload(rondo.locks.stop)
+    entry.async_on_unload(rondo.plans.stop)
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     async_dispatcher_send(hass, SIGNAL)
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: RondoEntry) -> bool:
     """Stop Rondo and write what is still pending."""
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        return False
     await entry.runtime_data.store.async_save(entry.runtime_data.content())
     return True
 
@@ -147,7 +206,7 @@ def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     @callback
     def _send() -> None:
         try:
-            data = _loaded(hass).content()
+            data = _loaded(hass).shown()
         except HomeAssistantError:
             data = None
         connection.send_message(websocket_api.event_message(msg["id"], data))
@@ -173,5 +232,94 @@ def ws_room(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
     else:
         rondo.rooms.pop(msg["area_id"], None)
     rondo.save()
+    async_dispatcher_send(hass, SIGNAL)
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "rondo/plans",
+        vol.Optional("save", default=list): vol.All([PLAN], vol.Length(max=200)),
+        vol.Optional("remove", default=list): [str],
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_plans(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Save edited schedules. Only administrators."""
+    _loaded(hass).plans.put(msg["save"], msg["remove"])
+    connection.send_result(msg["id"])
+
+
+def _may(connection: websocket_api.ActiveConnection, entities: list[str]) -> bool:
+    return all(connection.user.permissions.check_entity(entity, POLICY_CONTROL) for entity in entities)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "rondo/plan_state",
+        vol.Required("plan_id"): str,
+        vol.Optional("enabled"): bool,
+        vol.Optional("pause"): vol.Any(None, cv.datetime),
+    }
+)
+@callback
+def ws_plan_state(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Switch a schedule on or off. Everybody who may use its devices."""
+    plans = _loaded(hass).plans
+    if (plan := plans.data.get(msg["plan_id"])) is None or not _may(connection, plan["entities"]):
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Unknown schedule")
+        return
+    change: dict[str, Any] = {"enabled": msg.get("enabled")}
+    if "pause" in msg:
+        change["pause"] = dt_util.as_utc(msg["pause"]).isoformat() if msg["pause"] else None
+    plans.set_state(msg["plan_id"], **change)
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "rondo/house",
+        vol.Optional("mode"): vol.In(MODES),
+        vol.Optional("offset"): OFFSET,
+        vol.Optional("temps"): {vol.In(MODES[1:]): vol.All(vol.Coerce(float), vol.Range(min=5, max=90))},
+    }
+)
+@callback
+def ws_house(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Change what holds for the heating of the whole house."""
+    plans = _loaded(hass).plans
+    if not _may(connection, [e for p in plans.data.values() if p["kind"] == "heat" for e in p["entities"]]):
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Not allowed")
+        return
+    change = {k: msg[k] for k in ("mode", "offset") if k in msg}
+    if "temps" in msg:
+        change["temps"] = {**plans.house["temps"], **msg["temps"]}
+    plans.set_house(change)
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "rondo/thermostat",
+        vol.Required("area_id"): str,
+        vol.Required("config"): vol.Any(None, THERMOSTAT),
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_thermostat(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Join the devices of a room to one thermostat. Only administrators."""
+    rondo, config = _loaded(hass), msg["config"]
+    if config:
+        own = {t["entity_id"] for t in rondo.shown()["thermostats"].values()}
+        if not (config["heat"] or config["assist"] or config["cool"]) or own & {*config["heat"], *config["assist"], *config["cool"]}:
+            connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, "Choose at least one device")
+            return
+        rondo.thermostats[msg["area_id"]] = config
+    else:
+        rondo.thermostats.pop(msg["area_id"], None)
+    rondo.save()
+    async_dispatcher_send(hass, SIGNAL_ENTITIES)
     async_dispatcher_send(hass, SIGNAL)
     connection.send_result(msg["id"])

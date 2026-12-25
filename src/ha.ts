@@ -82,10 +82,12 @@ const hasCamera = (h: Hass, id: string) => {
   return !!dev && Object.values<any>(h.entities).some((e) => e.device_id === dev && dom(e.entity_id) === "camera");
 };
 export interface Room { all: string[]; lights: string[]; covers: string[]; climate?: string; temp?: string; temps: string[]; hum?: string; co2?: string; fans: string[]; guards: string[]; inv: boolean; motion: string[]; windows: string[] }
+/** Raumthermostate: je Raum das Thermostat und die Geräte, die es führt. */
+export const thermostats = (h: Hass): Record<string, Obj> => Object.fromEntries(Object.entries<any>((h.demo ? h.thermostats : live.thermostats) ?? {}).filter(([, x]) => x.entity_id && h.states[x.entity_id]).map(([a, x]) => [a, { ...x, members: [...new Set([...(x.heat ?? []), ...(x.assist ?? []), ...(x.cool ?? [])])] }]));
 const cache = new WeakMap<object, Map<string, Room>>();
 /** Was es in diesem Raum oder an diesem Gerät gibt. Nichts davon wird vorausgesetzt. */
 export function discover(h: Hass, c: Obj): Room {
-  const key = JSON.stringify([c.area, c.entity, c.lights, c.climate, c.extra, c.hide, c.guard, c.guard_on, Object.keys(h.states).length]), at = h.entities ?? h.states;
+  const key = JSON.stringify([c.area, c.entity, c.lights, c.climate, c.extra, c.hide, c.guard, c.guard_on, !c.entity && JSON.stringify((h.demo ? h.thermostats : live.thermostats)?.[c.area]), Object.keys(h.states).length]), at = h.entities ?? h.states;
   let m = cache.get(at); if (!m) cache.set(at, (m = new Map()));
   const hit = m.get(key); if (hit) return hit;
   let all: string[];
@@ -94,6 +96,8 @@ export function discover(h: Hass, c: Obj): Room {
   // Zusätzlich zugeordnete Geräte, die in Home Assistant keinen oder einen anderen Raum haben
   const extra: string[] = c.entity ? [] : (c.extra ?? []).filter((id: string) => h.states[id]); all = [...all, ...extra.filter((id) => !all.includes(id))];
   if (!c.entity) { const twin = cloudTwins(h, all); all = all.filter((id) => !c.hide?.includes(id) && (extra.includes(id) || !twin.has(devOf(h, id)))); }
+  // Geräte, die ein Raumthermostat führt, stellt niemand mehr einzeln
+  const room = c.entity ? undefined : thermostats(h)[c.area]; if (room) all = [...all.filter((id) => !room.members.includes(id) && id !== room.entity_id), room.entity_id];
   const by = (d: string) => all.filter((id) => dom(id) === d);
   let lights: string[] = c.lights?.length ? c.lights : c.entity ? by("light") : by("light").filter((id) => extra.includes(id) || !gadget(h, id));
   if (!c.lights?.length && !c.entity) {
@@ -101,7 +105,7 @@ export function discover(h: Hass, c: Obj): Room {
     lights = lights.filter((id) => { const m = attr(h, id).entity_id; return !Array.isArray(m) || !m.every((x: string) => lights.includes(x)); });
   }
   const covers = c.entity ? by("cover") : by("cover").filter((id) => !critical(h, id) && dc(h, id) !== "window");
-  const climate = c.climate ?? by("climate")[0] ?? (c.entity ? by("water_heater")[0] : undefined);
+  const climate = room?.entity_id ?? c.climate ?? by("climate")[0] ?? (c.entity ? by("water_heater")[0] : undefined);
   const set = h.areas?.[c.area]?.temperature_entity_id, temps = by("sensor").filter((id) => isTemp(h, id));
   // Mehrere Fühler: nur einen nehmen, wenn genau einer nach dem Raum benannt ist. Sonst fragt der Editor.
   const norm = (x: string) => x.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, ""), an = norm(h.areas?.[c.area]?.name ?? ""), own = temps.filter((id) => !gadget(h, id)), pool = own.length ? own : temps, mine = an ? pool.filter((id) => norm(label(h, id)).includes(an)) : [];

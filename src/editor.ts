@@ -7,6 +7,7 @@ import { board, itemMeta, itemsOf } from "./extra.ts";
 import { DEMO_AREAS, demo } from "./demo.ts";
 import { cardOf, cardsOf, loadHelpers } from "./foreign.ts";
 import { root } from "./extra.ts";
+import { TRADES } from "./trade.ts";
 import { PARTS, fields, type Field } from "./fields.ts";
 import { settings } from "./settings.ts";
 import { openSettings } from "./settings-ui.ts";
@@ -34,8 +35,8 @@ interface Src { zone?: Zone; index?: number; item: any; n: string; i: string }
 interface Over { zone: Zone | "trash"; index: number; m?: { x: number; y: number; w: number; h: number } }
 // Was aus einem Baustein wird, wenn er zwischen Kachel und ausgeklapptem Bereich wechselt
 const none = (l: string[]) => Object.fromEntries(l.map((w) => [w, ""]));
-const TO: Record<string, Obj> = { buttons: { ...none(Object.keys(SECTIONS)), climate: "temperature", brightness: "light", lamps: "light", white: "color", presets: "color", tilt: "cover" }, footer: { ...none(Object.keys(SECTIONS)), hvac: "climate", fanmode: "climate", light: "brightness", up: "cover", stop: "cover", down: "cover", minus: "temperature", plus: "temperature", power: "" }, badge: {}, popup: none(WORDS), items: {} };
-const KIND: Record<string, string> = { section: "Abschnitt", nav: "Navigationsleiste", chips: "Knopfreihe", window: "Freies Fenster", beside: "Raum neben der Liste" };
+const TO: Record<string, Obj> = { buttons: { ...none(Object.keys(SECTIONS)), plan: "", climate: "temperature", brightness: "light", lamps: "light", white: "color", presets: "color", tilt: "cover" }, footer: { ...none(Object.keys(SECTIONS)), hvac: "climate", fanmode: "climate", light: "brightness", up: "cover", stop: "cover", down: "cover", minus: "temperature", plus: "temperature", power: "" }, badge: {}, popup: none(WORDS), items: {} };
+const KIND: Record<string, string> = { section: "Abschnitt", nav: "Navigationsleiste", chips: "Knopfreihe", window: "Freies Fenster", beside: "Raum neben der Liste", trade: "Gewerk" };
 
 export class RondoEditor extends LitElement {
   static properties = { store: { attribute: false }, big: { type: Boolean, reflect: true }, _y: { state: true }, _err: { state: true }, _g: { state: true }, _msg: { state: true }, _q: { state: true } };
@@ -288,6 +289,7 @@ export class RondoEditor extends LitElement {
       ${(() => { const x = A.filter((a) => !a.floor_id || !h.floors?.[a.floor_id]); return x.length ? html`<h4>${t(F.length ? "Weitere" : "Räume")}</h4><div class="grid2">${x.map(area)}</div>` : nothing; })()}
       ${devs.length ? html`<h4>${t("Geräte")}</h4><div class="grid2">${devs.map((id) => item(iconOf(h, id), label(h, id), h.areas?.[areaOf(h, id)]?.name ?? "", { entity: id }))}</div>` : nothing}
       <h4>${t("Bausteine")}</h4><div class="grid2">${item("mdi:format-header-1", t("Abschnitt mit Überschrift"), t("Trennt Bereiche, zählt Lichter"), { kind: "section", name: t("Abschnitt") })}${item("mdi:dock-bottom", t("Navigationsleiste"), t("Unten fest, wechselt die Ansicht"), { kind: "nav" })}${item("mdi:dots-horizontal", t("Knopfreihe"), t("Werte und Schalter in einer Zeile"), { kind: "chips" })}${item("mdi:window-maximize", t("Freies Fenster"), t("Eigenes Pop-up, zum Beispiel für die Klingel"), { kind: "window", id: `fenster-${Date.now().toString(36).slice(-4)}`, name: t("Neues Fenster") })}${item("mdi:view-split-vertical", t("Raum neben der Liste"), t("Für Tablet und Desktop"), { kind: "beside" })}</div>
+      <h4>${t("Gewerke im ganzen Haus")}</h4><div class="grid2">${Object.entries(TRADES).map(([k, [n, i]]) => item(i, t(n), t(k === "open" ? "Was noch offen ist" : "Alle Räume und Zeitpläne"), { kind: "trade", trade: k }))}</div>
       <h4>${t("Demohaus zum Ausprobieren")}</h4><p class="mut">${t("Erfundene Geräte, die nur in diesem Browser reagieren.")}</p><div class="grid2">${Object.entries(DEMO_AREAS).map(([id, [n, i]]) => item(i, t(n), t("Demoraum"), { demo: true, area: id }))}${item("mdi:air-conditioner", t("Klimaanlage"), t("Demogerät"), { demo: true, entity: "climate.demo_ac" })}${item("mdi:lock", t("Haustür"), t("Demogerät"), { demo: true, entity: "lock.demo_door" })}</div></section>`;
   }
   updated() { this.renderRoot.querySelectorAll<HTMLElement>(".chips>div").forEach((d) => { const c = d.querySelector<HTMLElement>("[aria-pressed=true]"); if (c && d.scrollWidth > d.clientWidth) d.scrollLeft = c.offsetLeft - d.offsetLeft - (d.clientWidth - c.offsetWidth) / 2; }); }
