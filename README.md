@@ -20,6 +20,7 @@ Round tiles for Home Assistant. One tile per room or device, set up by tapping a
 - **Window scene** for shutters and external blinds with the sun position and weather from Home Assistant.
 - **Outlets, heating and air conditioning ask before they are switched off.** You can turn that off.
 - **Schedules** for heating, shading and light, for one room, one device or all rooms at once. The day is a curve you drag. Sunrise and sunset, conditions, open windows and a switch for every schedule are included.
+- **Price limit:** a heating schedule can switch off above an electricity price you choose, for one room or several at once. When electricity gets cheaper it carries on by itself.
 - **Room thermostat** joins several heating and cooling devices of a room into one. Rondo decides which device works, and heating and cooling never run at the same time.
 - **Trade tiles** for heating, shading, light, and windows and doors in the whole house, with home, away, night and holiday.
 - **Lock motion detectors** for 30 minutes, 2 hours, until tomorrow or permanently, with a switch, a helper or an automation.

@@ -266,7 +266,16 @@ export const EN: Record<string, string> = {
   "Freitag": "Friday",
   "Samstag": "Saturday",
   "Sonntag": "Sunday",
-  "Fehlende anlegen": "Create missing ones"
+  "Fehlende anlegen": "Create missing ones",
+  "Strom zu teuer": "Electricity too expensive",
+  "Bei teurem Strom aus": "Off when electricity is expensive",
+  "Preis gerade nicht verfügbar": "Price not available right now",
+  "zu teuer": "too expensive",
+  "günstig genug": "cheap enough",
+  "aus ab": "off from",
+  "Preisgrenze": "Price limit",
+  "Strompreis": "Electricity price",
+  "Schaltet nach 5 Minuten aus. Wird der Strom wieder günstiger, heizt der Plan von selbst weiter.": "Switches off after 5 minutes. When electricity gets cheaper again, the schedule carries on by itself."
 };
 let lang = "de";
 export const setLang = (h: any) => (lang = h?.locale?.language || h?.language || "de");

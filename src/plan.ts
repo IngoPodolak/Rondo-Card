@@ -90,16 +90,34 @@ export function starter(h: Hass, x: Target): Plan {
 /** Was als Nächstes passiert, in wenigen Worten. */
 export function nextText(h: Hass, p: Plan | undefined, cover?: string): string {
   if (!p) return ""; const s = p.state; if (!p.enabled || s?.blocked === "off") return t("aus");
-  if (s?.blocked === "pause") return t("pausiert"); if (s?.blocked === "manual") return t("von Hand aus, morgens wieder an"); if (s?.blocked === "window") return t("wartet auf das Fenster"); if (s?.blocked === "condition") return t("Bedingung nicht erfüllt");
+  if (s?.blocked === "pause") return t("pausiert"); if (s?.blocked === "manual") return t("von Hand aus, morgens wieder an"); if (s?.blocked === "window") return t("wartet auf das Fenster"); if (s?.blocked === "condition") return t(tooDear(h, p) ? "Strom zu teuer" : "Bedingung nicht erfüllt");
   const m = houseOf(h).mode; if (p.kind === "heat" && m && m !== "home") return `${t(MODES[m][0])}, ${valueText(h, "heat", houseOf(h).temps?.[m])}`;
   if (!s?.next) return ""; const d = new Date(s.next.at), far = d.toDateString() !== new Date().toDateString() && +d - Date.now() > 72e6;
   return `${far ? d.toLocaleDateString(h.locale?.language, { weekday: "short" }) + " " : ""}${clock(h, d.getHours() * 60 + d.getMinutes())}, ${valueText(h, p.kind, s.next.v, cover)}`;
 }
 export const MODES: Record<string, [string, string]> = { home: ["Zuhause", "mdi:home"], away: ["Unterwegs", "mdi:exit-run"], night: ["Nacht", "mdi:weather-night"], holiday: ["Urlaub", "mdi:beach"] };
 /** Zustand eines Plans aus der Uhrzeit berechnen, so wie es die Integration tut. Das Demohaus braucht das. */
-export function stateOf(p: Plan, s: Sun, pause?: string | null): Plan["state"] {
+// ---------- Strompreis ----------
+/** Einheit eines Strompreises: Anzeige in der kleinen Münze, damit niemand 0,0x tippen muss. */
+const COIN: Record<string, string> = { "€": "ct", eur: "ct", chf: "Rp.", $: "¢", usd: "¢", "£": "p", gbp: "p" }, SMALL = ["ct", "cent", "cents", "rp", "rp.", "¢", "p", "öre", "øre", "kr", "sek", "nok", "dkk", "zł", "pln", "kč", "czk", "ft", "huf"];
+export function coin(h: Hass, id: string): { f: number; u: string } | undefined { const m = /^(.+?)\s*\/\s*kwh$/i.exec(String(H.attr(h, id).unit_of_measurement ?? "")), k = m?.[1].toLowerCase(); return !k ? undefined : COIN[k] ? { f: 100, u: COIN[k] } : SMALL.includes(k) ? { f: 1, u: m![1] } : undefined; }
+/** Strompreise, der aktuelle zuerst. Tiefst-, Höchst- und spätere Preise stehen hinten. */
+export function prices(h: Hass): string[] {
+  const used = Object.values(plansOf(h)).map((p) => priceOf(h, p)?.entity), R = (id: string) => { const n = `${id} ${H.label(h, id)}`.toLowerCase(); return (used.includes(id) ? 100 : 0) + (/aktuell|current|now|jetzt/.test(n) ? 3 : 0) + (H.attr(h, id).state_class === "measurement" ? 2 : 0) + (/strompreis|electricity.price|energy.price/.test(n) ? 1 : 0) - (/min|max|tiefst|h(ö|o|oe)chst|low|high|average|avg|durchs|median|n(ä|a|ae)chst|next|today|heute|morgen|tomorrow|market/.test(n) ? 20 : 0); };
+  return Object.keys(h.states).filter((id) => ["sensor", "input_number", "number"].includes(H.dom(id)) && coin(h, id) && !h.entities?.[id]?.hidden).map((id) => [id, R(id)] as const).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map((x) => x[0]);
+}
+export const priceOf = (h: Hass, p?: Plan): Obj | undefined => p?.conditions?.find((c) => c.below !== undefined && !c.attribute && coin(h, c.entity));
+/** Vorschlag: deutlich über dem jetzigen Preis, auf 5 gerundet. */
+export const priceStart = (h: Hass, id: string) => { const { f } = coin(h, id)!, v = +h.states[id].state * f; return (isNaN(v) || v <= 0 ? 40 : Math.ceil((v * 1.4) / 5) * 5) / f; };
+export function withPrice(h: Hass, p: Plan, c?: Obj): Plan { const old = priceOf(h, p), l = [...(p.conditions ?? []).filter((x) => x !== old), ...(c ? [c] : [])]; return { ...p, conditions: l.length ? l : undefined }; }
+/** Dieselbe Prüfung wie in Home Assistant. Ein fehlender Messwert hält nie an. */
+const ok = (h: Hass, c: Obj) => { const s = h.states[c.entity]; if (!s || ["unavailable", "unknown"].includes(s.state)) return true; const v = c.attribute ? s.attributes[c.attribute] : s.state; if (c.state !== undefined && String(v) !== c.state) return false; const n = parseFloat(v); return isNaN(n) || !((c.above !== undefined && n <= c.above) || (c.below !== undefined && n >= c.below)); };
+export const met = (h: Hass, p: Plan) => (p.conditions ?? []).every((c) => ok(h, c));
+export const tooDear = (h: Hass, p: Plan) => { const c = priceOf(h, p); return !!c && !ok(h, c); };
+
+export function stateOf(p: Plan, s: Sun, pause?: string | null, h?: Hass): Plan["state"] {
   const d = today(), m = nowMin(); let next = null as any; for (let k = 0; k < 8 && !next; k++) { const x = order(dayPoints(p, (d + k) % 7), s).find((q) => k || minute(q, s) > m); if (x) { const at = new Date(); at.setDate(at.getDate() + k); at.setHours(0, minute(x, s), 0, 0); next = { at: at.toISOString(), v: x.v }; } }
-  return { now: valueAt(p, d, m, s) ?? null, next, pause, blocked: !p.enabled ? "off" : pause && +new Date(pause) > Date.now() ? "pause" : null };
+  return { now: valueAt(p, d, m, s) ?? null, next, pause, blocked: !p.enabled ? "off" : pause && +new Date(pause) > Date.now() ? "pause" : h && !met(h, p) ? "condition" : null };
 }
 export const savePlans = (h: Hass, save: Plan[], remove: string[] = []) => h.callWS({ type: "rondo/plans", save: save.map(({ state, ...p }) => p), remove });
 export const planState = (h: Hass, id: string, x: { enabled?: boolean; pause?: string | null }) => h.callWS({ type: "rondo/plan_state", plan_id: id, ...x });

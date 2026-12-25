@@ -20,6 +20,7 @@ Runde Kacheln für Home Assistant. Eine Kachel je Raum oder Gerät, eingerichtet
 - **Fensterbild** bei Rollladen und Raffstore mit Sonnenstand und Wetter aus Home Assistant.
 - **Vor dem Ausschalten von Steckdosen, Heizung und Klima** fragt Rondo ebenfalls. Das lässt sich abstellen.
 - **Zeitpläne** für Heizung, Beschattung und Licht, für einen Raum, ein Gerät oder alle Räume auf einmal. Der Tag ist eine Kurve zum Ziehen. Auf- und Untergang, Bedingungen, offene Fenster und ein Schalter je Plan sind dabei.
+- **Preisgrenze:** Ein Heizplan kann ab einem Strompreis ausschalten, den du festlegst, für einen Raum oder mehrere zugleich. Wird der Strom günstiger, läuft er von selbst weiter.
 - **Raumthermostat** verbindet mehrere Heiz- und Kühlgeräte eines Raums zu einem. Rondo entscheidet, welches Gerät arbeitet, Heizen und Kühlen laufen nie gleichzeitig.
 - **Kacheln je Gewerk** für Heizung, Beschattung, Licht sowie Fenster und Türen im ganzen Haus, mit Zuhause, Unterwegs, Nacht und Urlaub.
 - **Bewegungsmelder sperren** für 30 Minuten, 2 Stunden, bis morgen oder dauerhaft, über einen Schalter, einen Helfer oder eine Automation.
