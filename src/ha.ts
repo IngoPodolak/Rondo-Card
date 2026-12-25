@@ -52,7 +52,7 @@ export function discover(h: Hass, c: Obj): Room {
   const set = h.areas?.[c.area]?.temperature_entity_id, temps = by("sensor").filter((id) => isTemp(h, id));
   // Mehrere Fühler: nur einen nehmen, wenn genau einer nach dem Raum benannt ist. Sonst fragt der Editor.
   const norm = (x: string) => x.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, ""), an = norm(h.areas?.[c.area]?.name ?? ""), own = temps.filter((id) => !gadget(h, id)), pool = own.length ? own : temps, mine = an ? pool.filter((id) => norm(label(h, id)).includes(an)) : [];
-  const temp = c.area && set && !dead(h, set) ? set : pool.length === 1 ? pool[0] : mine.length === 1 ? mine[0] : climate && attr(h, climate).current_temperature !== undefined ? climate : undefined;
+  const temp = c.area && set && !isNaN(parseFloat(h.states[set]?.state)) ? set : pool.length === 1 ? pool[0] : mine.length === 1 ? mine[0] : climate && attr(h, climate).current_temperature !== undefined ? climate : undefined;
   // Tür von Backofen oder Spülmaschine ist kein Fenster. Tablets und Türklingeln melden nur Bewegung, wenn es keinen echten Melder gibt.
   const moves = by("binary_sensor").filter((id) => isMotion(h, id) && !hasCamera(h, id)), real = moves.filter((id) => !gadget(h, id));
   const r = { all, lights, covers, climate, temp, temps, motion: c.entity || !real.length ? moves : real, windows: by("binary_sensor").filter((id) => isWindow(h, id) && (c.entity || dc(h, id) === "window" || !gadget(h, id))) };

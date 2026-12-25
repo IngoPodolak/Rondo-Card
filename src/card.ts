@@ -78,7 +78,10 @@ export class RondoCard extends LitElement {
       default: return isNaN(v) ? "–" : `${Math.round(v)} %`;
     }
   }
+  /** Ausgeschaltetes Thermostat: Sollwert bleibt sichtbar, aber grau. */
+  private rest(f: Fn) { return (f.id === "temp" || f.id === "hum") && f.ids.every((id) => this.hass.states[id]?.state === "off"); }
   private color(f: Fn): string {
+    if (this.rest(f)) return "var(--mut)";
     const h = this.hass, on = H.anyOn(h, f.ids);
     if (["bri", "white", "hue"].includes(f.id)) return on ? (this.e.o.lightColor ? H.lightColor(h, f.ids) : "var(--ye)") : "var(--mut)";
     return { pos: "var(--bl)", tilt: "var(--bl)", temp: "var(--or)", hum: "var(--te)", fan: on ? "var(--cy)" : "var(--mut)", vol: "var(--te)" }[f.id as string]!;
@@ -233,6 +236,7 @@ export class RondoCard extends LitElement {
   private line(f?: Fn): string {
     const c = this._c!, h = this.hass, r = this.e.r, out: string[] = [], showTemp = !c.entity && r.temp && (this._tight >= 2 || !this.e.buttons.some((b) => expand("buttons", b).entity === "temperature"));
     if (showTemp && f) out.push(this.temp());
+    if (f && this.rest(f) && !this.g) out.push(t("Aus"));
     if (f) out.push(c.entity || f.id === "white" || f.id === "hue" ? (c.entity && f.id === "temp" ? `${t("Soll")} ${this.text(f)}` : this.text(f)) : f.id === "bri" ? (H.anyOn(h, f.ids) || this.g ? `${t("Licht")} ${this.text(f)}` : f.ids.every((i) => H.dead(h, i)) ? this.text(f) : t("Licht aus")) : f.id === "temp" ? `${t("Soll")} ${this.text(f)}` : this.text(f));
     else if (c.entity) out.push(this.state(c.entity));
     else if (r.lights.length) out.push(t(H.anyOn(h, r.lights) ? "Licht" : "Licht aus") + (H.anyOn(h, r.lights) ? ` ${t("an")}` : ""));
@@ -298,7 +302,7 @@ export class RondoCard extends LitElement {
     if (!c.area && !c.entity) return html`<div class="t"><div class="r"><span class="sym" style="--c:var(--bl)"><ha-icon icon="mdi:shape-plus-outline"></ha-icon></span><span class="tx"><b>Rondo</b><span>${t("Raum oder Gerät wählen")}</span></span></div></div>`;
     this.fns = [];
     const area = h.areas?.[c.area], ic = expand("icon", c.icon), size = c.size ?? "row", f = size === "row" || size === "large" || this._m ? this.active() : this.e.fn;
-    const st = c.entity && h.states[c.entity], idle = f ? (f.id === "pos" || f.id === "tilt" ? f.ids.every((id) => H.coverPos(h, id) >= 100) : false) : !(st && H.isOn(h, c.entity) && !["sensor", "button", "scene", "person"].includes(H.dom(c.entity)));
+    const st = c.entity && h.states[c.entity], idle = f ? (f.id === "pos" || f.id === "tilt" ? f.ids.every((id) => H.coverPos(h, id) >= 100) : this.rest(f)) : !(st && H.isOn(h, c.entity) && !["sensor", "button", "scene", "person"].includes(H.dom(c.entity)));
     const col = named(ic.color) ?? (idle ? "var(--mut)" : f ? this.color(f) : H.dom(c.entity) === "lock" ? "var(--re)" : "var(--bl)"), icon = ic.icon ?? (H.dom(c.entity) === "lock" && H.isOn(h, c.entity) ? "mdi:lock-open-variant" : c.entity ? iconOf(h, c.entity) : area?.icon ?? "mdi:home");
     const name = c.name ?? (c.entity ? H.label(h, c.entity) : area?.name ?? c.area), bs = H.badges(h, c, this.e.r, { window: t("Fenster offen"), motion: t("Bewegung erkannt") }).slice(0, 2), grad = f && (f.id === "white" || f.id === "hue") && size !== "half";
     const spin = c.entity && H.dom(c.entity) === "fan" && H.isOn(h, c.entity) && settings.anim === "full";

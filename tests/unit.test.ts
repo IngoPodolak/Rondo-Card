@@ -39,6 +39,10 @@ test("Uhr, Tablet und Backofen verfälschen den Raum nicht", () => {
   const h = house({ ...many("clock"), ...many("oven"), ...many("tablet"), "sensor.c": { d: "clock", a: T("Uhr Küche Temperatur") }, "sensor.k": { d: "k", a: T("Temperatur Küche") }, "binary_sensor.door": { d: "oven", a: { device_class: "door" } }, "binary_sensor.back": { d: "b", a: { device_class: "door" } }, "binary_sensor.tab": { d: "tablet", a: { device_class: "motion" } }, "binary_sensor.pir": { d: "p", a: { device_class: "motion" } } });
   const r = discover(h, { area: "a" }); assert.deepEqual([r.temp, r.windows, r.motion], ["sensor.k", ["binary_sensor.back"], ["binary_sensor.pir"]]);
 });
+test("Eingetragener Raumfühler ohne Wert wird übergangen", () => {
+  const h = house({ "sensor.k": { s: "21", a: { device_class: "temperature" } }, "sensor.old": { s: "unknown", area: null } }); h.areas.a.temperature_entity_id = "sensor.old";
+  assert.equal(discover(h, { area: "a" }).temp, "sensor.k");
+});
 test("Badges nur bei vorhandenen Meldern, die etwas melden", () => {
   const n = { window: "w", motion: "m" }, h = house({ "binary_sensor.w": { a: { device_class: "window" } }, "binary_sensor.m": { s: "off", a: { device_class: "motion" } } }), c = { area: "a" };
   assert.deepEqual(badges(h, c, discover(h, c), n).map((b) => b.n), ["w"]); assert.deepEqual(badges(h, { ...c, badge: [] }, discover(h, c), n), []); const e = house({}); assert.deepEqual(badges(e, c, discover(e, c), n), []);
