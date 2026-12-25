@@ -20,7 +20,7 @@ export class RondoCard extends LitElement {
   declare hass: Hass; declare sel?: Sel; declare edit: boolean; declare bare: boolean; declare room?: string; win?: { hass: Hass }; declare expanded?: boolean;
   declare _c?: Obj; declare _open: boolean; declare _m?: { k: string; fn: Fn }; declare _ask?: { n: string; run: () => void }; declare _tight: number;
   private e!: Eff; private ids: string[] = []; private fns: Fn[] = []; private pend = new Map<string, { p: number; t: number; s: any[] }>();
-  private g?: any; private last = 0; private ro?: ResizeObserver; private tm: any; private askT: any; private w = 0; private seen = false;
+  private g?: any; private last = 0; private ate = false; private ro?: ResizeObserver; private tm: any; private askT: any; private w = 0; private seen = false;
   constructor() { super(); this._open = false; this._tight = 0; }
   static getConfigElement() { return document.createElement("rondo-card-editor"); }
   static getStubConfig() { return {}; }
@@ -162,7 +162,7 @@ export class RondoCard extends LitElement {
     if (this.edit || e.button || this._ask) return;
     const path = e.composedPath() as HTMLElement[], z = path.find((x) => x.dataset?.z), s = path.find((x) => x.dataset?.fs); if (!z && !s) return;
     const row = path.find((x) => x.classList?.contains("r")), fn = s ? this.fns[+s.dataset.fs!] : row ? this.active() : undefined, box = (s ?? row ?? z!).getBoundingClientRect();
-    this.stop(); this.g = { x: e.clientX, y: e.clientY, id: e.pointerId, z, s, box, fn: undefined, cand: fn, p0: fn ? this.pct(fn) : 0, el: z };
+    this.ate = false; this.stop(); this.g = { x: e.clientX, y: e.clientY, id: e.pointerId, z, s, box, fn: undefined, cand: fn, p0: fn ? this.pct(fn) : 0, el: z };
     z?.classList.add("press");
     if (z) this.g.tm = setTimeout(() => { const g = this.g; if (!g || g.mv) return; g.done = true; z.classList.remove("press"); this.haptic("medium"); if (settings.anim !== "off") z.animate?.([{ filter: "brightness(1.6)" }, { filter: "none" }], 260); this.act(this.actOf(z), "hold"); }, settings.all.press);
     addEventListener("pointermove", this.mv, { passive: true }); addEventListener("pointerup", this.up); addEventListener("pointercancel", this.cancel);
@@ -181,7 +181,7 @@ export class RondoCard extends LitElement {
   };
   private up = (e: PointerEvent) => {
     const g = this.g; if (!g || e.pointerId !== g.id) return;
-    const p = g.fn && this.pend.get(this.key(g.fn))?.p; this.stop(); this.last = Date.now();
+    const p = g.fn && this.pend.get(this.key(g.fn))?.p; this.stop(); this.last = Date.now(); this.ate = true;
     if (g.done) return;
     // Gesendet wird erst beim Loslassen, das schont Antriebe und Funk
     if (g.fn && p !== undefined) return this.commit(g.fn, p);
@@ -195,7 +195,8 @@ export class RondoCard extends LitElement {
   private onClick = (e: MouseEvent) => {
     const path = e.composedPath() as HTMLElement[];
     if (this.edit) { const x = path.find((n) => n.dataset?.part); fire(this, "rondo-select", { part: x?.dataset.part ?? "tile", index: x?.dataset.i === undefined ? undefined : +x.dataset.i }); return; }
-    const z = path.find((n) => n.dataset?.z); if (!z || Date.now() - this.last < 600) return;
+    const z = path.find((n) => n.dataset?.z); // Der Klick nach einer Geste gehört noch zu ihr, auch wenn er auf langsamen Geräten spät kommt
+    if (!z) return; const late = this.ate && e.detail > 0; this.ate = false; if (late || Date.now() - this.last < 600) return;
     this.act(this.actOf(z), "tap");
   };
   private keyd = (e: KeyboardEvent) => {

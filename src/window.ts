@@ -19,6 +19,7 @@ export function windowFor(h: Hass, c: Obj): boolean {
 /** Aus einem Fenster heraus wird weitergeblättert, sonst öffnet sich ein neues. */
 export function openWindow(host: HTMLElement & { win?: { hass: Hass } }, c: Obj, h: Hass) {
   const up = (host.getRootNode() as ShadowRoot).host; if (up instanceof RondoWindow) return up.push(c);
+  if (host.win) return;
   const d = document.createElement("dialog"), w = document.createElement("rondo-window") as RondoWindow, root = host.getRootNode();
   w.hass = h; w.stack = [c]; host.win = w; d.append(w);
   d.style.cssText = "border:0;padding:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;background:none;overflow:hidden";
