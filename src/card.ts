@@ -17,6 +17,8 @@ const HUES: [number, string][] = [[15, "Rot"], [40, "Orange"], [70, "Gelb"], [16
 const LABEL: Record<string, string> = { bri: "Helligkeit", white: "Weißton", hue: "Farbe", pos: "Rollladen", tilt: "Winkel", temp: "Solltemperatur", hum: "Sollfeuchte", fan: "Stufe", vol: "Lautstärke", lock: "Sperrdauer", num: "Wert" };
 const fire = (el: EventTarget, type: string, detail: any) => el.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
 const clamp = (v: number, a = 0, b = 100) => Math.min(b, Math.max(a, v));
+/** Bilder, die sich nicht laden ließen. Dann erscheint das Symbol. */
+const bad = new Set<string>();
 interface Act { zone: "sym" | "btn" | "tile"; x?: Target; b?: Obj }
 
 export class RondoCard extends LitElement {
@@ -260,8 +262,8 @@ export class RondoCard extends LitElement {
     const c = this._c!, h = this.hass, r = this.e.r, out: string[] = [];
     // Raum in Ruhe: Temperatur und Feuchte. Beim Wischen und kurz danach steht dort der Wert, der sich gerade ändert.
     if (!c.entity && !this._m && !this.g?.fn && !(f && this.pend.has(this.key(f))) && settings.all.room_line === "climate") {
-      const a = this.temp(), b = parseFloat(h.states[r.hum!]?.state), more = [...this.doors(), ...(H.guarded(h, r) ? [`${t("Melder gesperrt")} ${this.until()}`.trim()] : []), ...(c.values || []).filter((id: string) => h.states[id]).map((id: string) => this.state(id))];
-      if (a !== "–" || !isNaN(b)) return [a === "–" ? "" : a.replace("°", ` ${h.config?.unit_system?.temperature ?? "°C"}`), isNaN(b) ? "" : `${Math.round(b)} %`, ...more].filter(Boolean).join(", ");
+      const G = H.guarded(h, r), a = this.temp(), b = parseFloat(h.states[r.hum!]?.state), more = [...(G ? [this.until() ? `${t("Gesperrt").toLowerCase()} ${this.until()}` : t("Melder gesperrt")] : []), ...this.doors(), ...(c.values || []).filter((id: string) => h.states[id]).map((id: string) => this.state(id))];
+      if (a !== "–" || !isNaN(b)) return [a === "–" ? "" : a.replace("°", ` ${h.config?.unit_system?.temperature ?? "°C"}`), isNaN(b) ? "" : G && a !== "–" ? "" : `${Math.round(b)} %`, ...more].filter(Boolean).join(", ");
     }
     const showTemp = !c.entity && r.temp;
     if (showTemp && f && !this._m && !this.g?.fn && !this.pend.has(this.key(f))) out.push(this.temp());
@@ -387,7 +389,7 @@ export class RondoCard extends LitElement {
     const col = named(ic.color) ?? (idle ? "var(--mut)" : f ? this.color(f) : H.dom(c.entity) === "lock" ? "var(--re)" : "var(--bl)"), icon = ic.icon ?? (H.dom(c.entity) === "lock" && H.isOn(h, c.entity) ? "mdi:lock-open-variant" : c.entity ? iconOf(h, c.entity) : area?.icon ?? "mdi:home");
     const name = c.name ?? (c.entity ? (this.room ? this.shortName(c.entity) : H.label(h, c.entity)) : area?.name ?? c.area), bs = H.badges(h, c, this.e.r, { window: t("Fenster offen"), motion: t("Bewegung erkannt"), locked: `${t("Melder gesperrt")} ${this.until()}`.trim() }).slice(0, 2), grad = f && (f.id === "white" || f.id === "hue") && size !== "half";
     const spin = c.entity && H.dom(c.entity) === "fan" && H.isOn(h, c.entity) && settings.anim === "full";
-    const sym = html`<button class="sym ${idle && !named(ic.color) ? "idle" : ""} ${this.cls("icon")} ${spin ? "spin" : ""}" data-z="sym" data-part="icon" aria-label="${name}${bs.length ? ", " + bs.map((b) => b.n).join(", ") : ""}">${H.attr(h, c.entity).entity_picture && !ic.icon ? html`<img alt="" src=${H.attr(h, c.entity).entity_picture}>` : html`<ha-icon .icon=${icon}></ha-icon>`}</button>
+    const sym = html`<button class="sym ${idle && !named(ic.color) ? "idle" : ""} ${this.cls("icon")} ${spin ? "spin" : ""}" data-z="sym" data-part="icon" aria-label="${name}${bs.length ? ", " + bs.map((b) => b.n).join(", ") : ""}">${H.attr(h, c.entity).entity_picture && !ic.icon && !bad.has(H.attr(h, c.entity).entity_picture) ? html`<img alt="" src=${H.attr(h, c.entity).entity_picture} @error=${() => { bad.add(H.attr(h, c.entity).entity_picture); this.requestUpdate(); }}>` : html`<ha-icon .icon=${icon}></ha-icon>`}</button>
       ${bs.map((b, i) => html`<span class="badge b${i} ${this.cls("badge")}" data-z="sym" data-part="badge" title=${b.n} style="--k:${named(b.c)}"><ha-icon .icon=${b.icon}></ha-icon></span>`)}`;
     const ev = { p: this.down, c: this.onClick, k: this.keyd };
     if (size === "mini") return html`<div class="mini" style="--c:${col}" @pointerdown=${ev.p} @click=${ev.c} @keydown=${ev.k} @contextmenu=${this.noMenu}>${sym}</div>`;

@@ -20,7 +20,7 @@ export function root(): any { let r: any = document; for (const s of ["home-assi
 
 /** Aufbau des offenen Dashboards: Ansichten für die Navigationsleiste, freie Fenster zum Öffnen. */
 class Board {
-  key = ""; views: Obj[] = []; frees: Obj[] = []; private c: any; private off?: () => void; private seen = new Map<string, any>(); private gen = 0;
+  key = ""; ready = false; views: Obj[] = []; frees: Obj[] = []; private c: any; private off?: () => void; private seen = new Map<string, any>(); private gen = 0;
   /** Läuft mit jeder Kachel mit, macht aber nur bei neuem Dashboard etwas. */
   connect(h: Hass) {
     if (!h?.connection || h.demo) return;
@@ -34,7 +34,7 @@ class Board {
     const found: Obj[] = [], walk = (x: any) => { if (!x || typeof x !== "object") return; if (x.type === "custom:rondo-card" && x.kind === "window" && x.id) found.push(x); Object.values(x).forEach(walk); };
     walk(cfg.views); this.frees = found;
     this.views = (cfg.views ?? []).map((v: any, i: number) => ({ ...v, path: `/${key}/${v.path ?? i}`, i })).filter((v: any) => !v.subview && v.visible !== false && !(Array.isArray(v.visible) && !v.visible.some((u: any) => u.user === (document.querySelector("home-assistant") as any)?.hass?.user?.id)));
-    this.watch(n); this.hash(); settings.ping();
+    this.ready = true; this.watch(n); this.hash(); settings.ping();
   }
   /** Zustände, die ein Fenster öffnen. Beim Laden der Seite öffnet sich nichts, nur bei einer Änderung. */
   private async watch(n: number) {
@@ -105,7 +105,7 @@ export class RondoExtra extends LitElement {
   show(c: Obj, h: Hass) { this._s = [h.demo ? { ...c, demo: true } : c]; settings.ping(); }
   private beside() {
     const c = this.config, own = this._s.length > 0, now = this.edit ? (c.area ? { area: c.area } : undefined) : this.shown;
-    return html`<div class="side ${this.edit ? "ed" : ""}">${now ? html`<rondo-window panel ?fixed=${!own} .hass=${now.demo ? demo.hass(this.hass) : this.hass} .stack=${[now]} @hass-more-info=${(e: Event) => now.demo && noDetails(this, e)} @done=${() => { this._s = []; settings.ping(); }}></rondo-window>`
+    return html`<div class="side ${this.edit ? "ed" : ""} ${[...besides].some((b) => b.config?.kind === "nav") ? "lift" : ""}">${now ? html`<rondo-window panel ?fixed=${!own} .hass=${now.demo ? demo.hass(this.hass) : this.hass} .stack=${[now]} @hass-more-info=${(e: Event) => now.demo && noDetails(this, e)} @done=${() => { this._s = []; settings.ping(); }}></rondo-window>`
       : html`<div class="none"><ha-icon icon="mdi:gesture-tap"></ha-icon><b>${t("Raum antippen")}</b><span>${t("Er erscheint dann hier neben der Liste.")}</span></div>`}</div>`;
   }
 
@@ -147,6 +147,7 @@ export class RondoExtra extends LitElement {
   render() {
     const c = this.config, h = this.hass; if (!c || !h) return nothing;
     const l = itemsOf(c), empty = html`<span class="hint">${t("Noch leer. Füge im Editor Einträge hinzu.")}</span>`;
+    if (c.kind === "nav" && !l.length && !c.items && !board.ready) return nothing;
     if (c.kind === "nav") return html`<div class="nav ${this.edit || this.preview ? "flow" : ""}"><nav aria-label=${t("Navigationsleiste")}>${l.length ? l.map((b, i) => this.item(b, i, true)) : empty}</nav></div>`;
     if (c.kind === "chips") return html`<div class="row" role="group">${l.length ? l.map((b, i) => this.item(b, i, false)) : this.edit || this.preview ? empty : nothing}</div>`;
     if (c.kind === "beside") return this.edit || this.preview || this._wide ? this.beside() : nothing;
@@ -163,7 +164,7 @@ export class RondoExtra extends LitElement {
     .nav::before{content:"";position:fixed;z-index:4;left:var(--x,0);width:var(--w,100vw);bottom:0;height:calc(92px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--primary-background-color,#111) 62%);pointer-events:none}:host([look^=glass]) .nav::before,.nav.flow::before{display:none}
     .nav.flow{height:auto}.nav.flow nav{position:static;width:100%;visibility:visible}nav .i{background:var(--btn)}nav .i.on{background:var(--k);color:#0a0b0d}
     .hint{color:var(--mut);font-size:13px;padding:10px}
-    .side{position:sticky;top:calc(var(--header-height,56px) + 10px);height:calc(100dvh - var(--header-height,56px) - 34px);display:block}.side.ed{position:static;height:auto;max-height:560px;overflow:auto}
+    .side{position:sticky;top:calc(var(--header-height,56px) + 10px);height:calc(100dvh - var(--header-height,56px) - 34px);display:block}.side.lift{height:calc(100dvh - var(--header-height,56px) - 102px)}.side.ed{position:static;height:auto;max-height:560px;overflow:auto}
     .none,.note{border-radius:var(--r);box-shadow:inset 0 0 0 1.5px var(--line);color:var(--mut)}.none{height:100%;min-height:180px;display:grid;place-content:center;justify-items:center;gap:6px;text-align:center;--mdc-icon-size:34px}.none b{color:var(--ink);font-size:16px}
     .note{display:flex;gap:12px;align-items:center;height:56px;padding:0 16px}.note b,.note small{display:block}.note b{color:var(--ink)}`];
 }
