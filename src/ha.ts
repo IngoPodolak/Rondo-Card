@@ -36,6 +36,14 @@ export function gadget(h: Hass, id: string) {
 }
 const devOf = (h: Hass, id: string) => h.entities?.[id]?.device_id;
 export const sameDev = (h: Hass, a: string, b: string) => !!devOf(h, a) && devOf(h, a) === devOf(h, b);
+/** Dasselbe Gerät lokal und über eine Cloud eingebunden: die Cloud-Geräte. Erkannt an gleicher Kennung oder MAC-Adresse. */
+export function cloudTwins(h: Hass, ids: string[]): Set<string> {
+  const keys = (d: string) => [...(h.devices?.[d]?.identifiers ?? []), ...(h.devices?.[d]?.connections ?? [])].map((x: any[]) => String(x[1]).toLowerCase().replace(/[^a-z0-9]/g, "")).filter((k) => /^[0-9a-f]{12}$/.test(k));
+  const cloud = new Set<string>(), local = new Set<string>();
+  for (const id of ids) { const d = devOf(h, id); if (d) (/cloud/.test(h.entities[id]?.platform ?? "") ? cloud : local).add(d); }
+  if (!cloud.size) return cloud;
+  const own = new Set([...local].flatMap(keys)); return new Set([...cloud].filter((d) => !local.has(d) && keys(d).some((k) => own.has(k))));
+}
 /** Schalter, der einen Bewegungsmelder sperrt. Erkannt am Namen, weil es dafür keine Geräteklasse gibt. */
 export const isGuard = (h: Hass, id: string) => ["switch", "input_boolean"].includes(dom(id)) && /sperre\b|sperren\b|gesperrt|(motion|presence|occupancy|detector)[ _-]?(lock|inhibit|block)/i.test(label(h, id) + " " + id.replace(/_/g, " ")) && !/kinder|child|t[uü]r|door/i.test(label(h, id) + id) && !gadget(h, id);
 /** Leistung am selben Gerät, etwa bei einer Messsteckdose. */
@@ -48,7 +56,7 @@ export interface Room { all: string[]; lights: string[]; covers: string[]; clima
 const cache = new WeakMap<object, Map<string, Room>>();
 /** Was es in diesem Raum oder an diesem Gerät gibt. Nichts davon wird vorausgesetzt. */
 export function discover(h: Hass, c: Obj): Room {
-  const key = JSON.stringify([c.area, c.entity, c.lights, c.climate, c.extra, Object.keys(h.states).length]), at = h.entities ?? h.states;
+  const key = JSON.stringify([c.area, c.entity, c.lights, c.climate, c.extra, c.hide, Object.keys(h.states).length]), at = h.entities ?? h.states;
   let m = cache.get(at); if (!m) cache.set(at, (m = new Map()));
   const hit = m.get(key); if (hit) return hit;
   let all: string[];
@@ -56,6 +64,7 @@ export function discover(h: Hass, c: Obj): Room {
   else all = c.area ? Object.keys(h.states).filter((id) => areaOf(h, id) === c.area && !h.entities?.[id]?.hidden && !h.entities?.[id]?.entity_category) : [];
   // Zusätzlich zugeordnete Geräte, die in Home Assistant keinen oder einen anderen Raum haben
   const extra: string[] = c.entity ? [] : (c.extra ?? []).filter((id: string) => h.states[id]); all = [...all, ...extra.filter((id) => !all.includes(id))];
+  if (!c.entity) { const twin = cloudTwins(h, all); all = all.filter((id) => !c.hide?.includes(id) && (extra.includes(id) || !twin.has(devOf(h, id)))); }
   const by = (d: string) => all.filter((id) => dom(id) === d);
   let lights: string[] = c.lights?.length ? c.lights : c.entity ? by("light") : by("light").filter((id) => extra.includes(id) || !gadget(h, id));
   if (!c.lights?.length && !c.entity) {

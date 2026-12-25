@@ -53,6 +53,12 @@ test("Summensensor wird nicht doppelt gezählt, Sirenen erscheinen nicht", () =>
   const P = (s: string, x = {}) => ({ s, a: { device_class: "power", ...x } }), h = house({ "sensor.a": P("2"), "sensor.b": P("13"), "sensor.total": P("15", { entities: ["sensor.a", "sensor.b"] }), "siren.bell": {} }), k = contents(h, discover(h, { area: "a" }));
   assert.equal(k.sum, "sensor.total"); assert.deepEqual(k.power, ["sensor.a", "sensor.b"]); assert.deepEqual(k.devices, []);
 });
+test("Lokale Quelle geht vor Cloud, Ausgeblendetes verschwindet", () => {
+  const h = house({ "lock.local": { d: "l" }, "lock.cloud": { d: "c" }, "lock.other": { d: "o" } }); h.entities["lock.cloud"].platform = "brand_cloud"; h.entities["lock.other"].platform = "brand_cloud";
+  h.devices = { l: { identifiers: [], connections: [["mac", "aa:bb:cc:00:11:22"]] }, c: { identifiers: [["brand_cloud", "AABBCC001122"]] }, o: { identifiers: [["brand_cloud", "AABBCC001133"]] } };
+  const d = (c: any) => contents(h, discover(h, { area: "a", ...c })).devices;
+  assert.deepEqual(d({}), ["lock.local", "lock.other"]); assert.deepEqual(d({ hide: ["lock.other"] }), ["lock.local"]); assert.deepEqual(d({ extra: ["lock.cloud"] }), ["lock.local", "lock.cloud", "lock.other"]);
+});
 test("Zugeordnete Geräte ohne Raum zählen zum Raum", () => { const h = house({ "climate.ac": { area: null } }); assert.equal(discover(h, { area: "a" }).climate, undefined); assert.equal(discover(h, { area: "a", extra: ["climate.ac"] }).climate, "climate.ac"); });
 test("Kurze Namen im Raum", () => { const n = (id: string, x: string) => short(house({ [id]: { a: { friendly_name: x } } }), id, "a"); assert.equal(n("light.a", "Licht Küche Decke"), "Decke"); assert.equal(n("light.a", "Küche Licht"), "Licht"); assert.equal(n("light.a", "Küche"), "Küche"); assert.equal(n("light.a", "Couch"), "Couch"); assert.equal(n("light.a", "Küchenzeile"), "Küchenzeile"); });
 test("Leeres Raumfenster bleibt leer, fehlende Angabe heißt automatisch", () => { const h = house({}); assert.deepEqual(effective(h, { area: "a", popup: [] }, settings.all).popup, []); assert.equal(effective(h, { area: "a" }, settings.all).popup.length, Object.keys(SECTIONS).length); });

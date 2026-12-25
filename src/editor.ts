@@ -1,7 +1,7 @@
 import { LitElement, html, css, nothing } from "lit";
 import { dump, load } from "js-yaml";
 import { MAX_BUTTONS, expand, insert, isList, list, move, readPart, tidy, validate, without, writePart, type ListPart, type Obj, type Sel } from "./config.ts";
-import { areaOf, dom, fake, gadget, label, type Hass } from "./ha.ts";
+import { areaOf, contents, discover, dom, fake, gadget, label, type Hass } from "./ha.ts";
 import { effective, iconOf, palette, SECTIONS, target, tracked, usable, WORDS, type Eff } from "./auto.ts";
 import { PARTS, fields, type Field } from "./fields.ts";
 import { settings } from "./settings.ts";
@@ -205,6 +205,10 @@ export class RondoEditor extends LitElement {
       case "toggle": return html`<button class="tog" role="switch" aria-checked=${f.lock || !!cur} ?disabled=${f.lock} aria-label=${t(f.l)} @click=${() => set(!cur)}></button>`;
       case "color": return html`<div class="cols" role="group" aria-label=${t(f.l)}>${f.o!.map((o) => html`<button class="dot ${o[0]}" title=${t(o[1])} aria-label=${t(o[1])} aria-pressed=${o[0] === cur} @click=${() => set(o[0])}></button>`)}</div>`;
       case "lamps": { const all = Object.keys(this.h.states).filter((id) => dom(id) === "light" && areaOf(this.h, id) === this.c.area), on = new Set(this.e.r.lights); return html`<div class="chipr full">${all.map((id) => html`<button class="chip" aria-pressed=${on.has(id)} @click=${() => { on.has(id) ? on.delete(id) : on.add(id); set([...on]); }}>${label(this.h, id)}</button>`)}</div>`; }
+      case "hide": {
+        const h = this.h, off: string[] = cur ?? [], k = contents(h, discover(h, { ...this.c, hide: undefined })), ids = [...new Set([...k.lights, ...k.covers, ...k.climates, ...k.motions, ...k.media, ...k.appliances, ...k.devices, ...k.power, ...k.gone, ...off.filter((id) => h.states[id])])];
+        return html`<div class="chipr full">${ids.map((id) => html`<button class="chip" aria-pressed=${!off.includes(id)} @click=${() => { const n = off.includes(id) ? off.filter((x) => x !== id) : [...off, id]; set(n.length ? n : undefined); }}><ha-icon .icon=${off.includes(id) ? "mdi:eye-off-outline" : iconOf(h, id)}></ha-icon>${label(h, id)}</button>`)}</div>`;
+      }
       case "extra": {
         const h = this.h, mine: string[] = cur ?? [], dev = Object.keys(h.states).filter((id) => (dom(id) !== "sensor" || (!areaOf(h, id) && ["temperature", "humidity"].includes(h.states[id].attributes.device_class) && !gadget(h, id))) && usable(h, id) && !["scene", "script", "button", "input_button", "automation"].includes(dom(id)) && !h.entities?.[id]?.entity_category && !mine.includes(id) && areaOf(h, id) !== this.c.area && !(["switch", "light"].includes(dom(id)) && gadget(h, id))), by = (a: string, b: string) => label(h, a).localeCompare(label(h, b)), o = (id: string) => html`<option value=${id}>${label(h, id)}</option>`, lost = dev.filter((id) => !areaOf(h, id));
         return html`<div class="full"><div class="chipr">${mine.map((id) => html`<button class="chip" aria-label="${label(h, id)}: ${t("Entfernen")}" @click=${() => set(mine.length > 1 ? mine.filter((x) => x !== id) : undefined)}><ha-icon .icon=${iconOf(h, id)}></ha-icon>${label(h, id)}<ha-icon icon="mdi:close"></ha-icon></button>`)}</div>
