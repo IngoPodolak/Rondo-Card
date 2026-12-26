@@ -83,14 +83,18 @@ function inkDark(el: Element, or: boolean): boolean {
   const x = getComputedStyle(el).getPropertyValue("--primary-text-color").trim(), m = /^#([0-9a-f]{3,8})$/i.exec(x)?.[1], r = /rgba?\((\d+)[, ]+(\d+)[, ]+(\d+)/.exec(x), l = m ? (m.length < 6 ? [0, 1, 2].map((i) => parseInt(m[i] + m[i], 16)) : [0, 2, 4].map((i) => parseInt(m.slice(i, i + 2), 16))) : r ? [+r[1], +r[2], +r[3]] : undefined, v = l ? lum(l[0], l[1], l[2]) < 0.5 : or;
   inks.set(el, { t: Date.now(), v }); return v;
 }
+const bent = new WeakMap<HTMLElement, () => void>();
 /** Farbwelt an ein Element schreiben: Stil, Ecken, Animation, Glaswerte. */
 export function applyLook(el: HTMLElement, h: Hass) {
-  const s = settings.all, l = settings.look, dark = h.themes?.darkMode !== false, G = ["glass", "liquid", "glow"].includes(l.style), bright = G ? l.light ?? (s.glass === "auto" ? brightBg(el) ?? !dark : s.glass === "light") : false;
+  const s = settings.all, l = settings.look, dark = h.themes?.darkMode !== false, G = ["glass", "liquid", "glow"].includes(l.style), bright = l.style === "liquid" ? false : G ? l.light ?? (s.glass === "auto" ? brightBg(el) ?? !dark : s.glass === "light") : false;
   const black = l.style === "oled" || l.style === "mirror", ink = l.style === "theme" && inkDark(el, !dark), g = bright ? "glass-light" : "glass"; el.toggleAttribute("frost", !black && l.style !== "theme" && l.style !== "glass");
   el.setAttribute("look", G ? (l.style === "glass" ? g : `${g} ${l.style}`) : l.style === "theme" ? (ink ? "theme light" : "theme") : l.style === "mirror" ? "oled mirror" : l.style === "light" ? "light" : l.style === "oled" ? "oled" : l.style === "standard" && s.style === "auto" ? "standard" : dark ? "standard" : "light");
   el.setAttribute("corners", s.corners); el.setAttribute("anim", settings.anim);
   // Auf Glas bleibt immer so viel Fläche stehen, dass Text lesbar ist
-  el.style.setProperty("--a", String(Math.min(0.95, Math.max(bright ? 0.5 : l.style === "glass" ? 0.04 : 0.3, l.alpha)))); el.style.setProperty("--blur", (l.style === "liquid" ? Math.max(2, Math.round(l.blur / 5)) : l.blur) + "px");
+  el.style.setProperty("--a", String(Math.min(0.95, Math.max(bright ? 0.5 : l.style === "glass" ? 0.04 : 0.3, l.alpha)))); el.style.setProperty("--blur", l.blur + "px");
+  const lq = l.style === "liquid", Q = HA_DESIGN.GLASS, V: Obj = lq ? { "--lq-face": Q.face(l.alpha), "--lq-rim": Q.rim, "--lq-ink": Q.ink, "--lq-blur": Q.blur(l.blur) } : {};
+  for (const k of ["--lq-face", "--lq-rim", "--lq-ink", "--lq-blur"]) V[k] ? el.style.setProperty(k, V[k]) : el.style.removeProperty(k);
+  if (el.shadowRoot && (lq || bent.has(el))) { if (!bent.has(el)) bent.set(el, HA_DESIGN.lens(el.shadowRoot, ".t,.mini", () => settings.look.style === "liquid")); bent.get(el)!(); }
 }
 // Der Umschalter wirkt sofort, auch in der Vorschau
 globalThis.addEventListener?.("ha-design", () => { inks = new WeakMap(); settings.ping(); });
