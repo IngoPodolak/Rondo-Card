@@ -44,14 +44,15 @@ export function openWindow(host: HTMLElement, c: Obj, h: Hass, gone?: () => void
     if (!r?.width || innerWidth < 600) { w.style.removeProperty("--wx"); w.style.removeProperty("--ww"); return; }
     w.style.setProperty("--wx", `${Math.round(r.left + r.width / 2 - innerWidth / 2)}px`); w.style.setProperty("--ww", `${Math.round(one ? Math.max(480, Math.min(900, r.width)) : 640)}px`);
   };
-  fit(); addEventListener("resize", fit);
+  // Klappt die Seitenleiste auf oder zu, wandert das offene Fenster mit
+  fit(); addEventListener("resize", fit); const ro = new ResizeObserver(fit); ro.observe(host.isConnected && host.clientWidth ? host : document.body); const vw = document.querySelector("home-assistant")?.shadowRoot?.querySelector("home-assistant-main")?.shadowRoot?.querySelector("ha-panel-lovelace"); if (vw) ro.observe(vw);
   d.style.cssText = "border:0;padding:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;background:none;overflow:hidden";
   d.addEventListener("keydown", (e) => e.stopPropagation());
   d.addEventListener("cancel", (e) => { e.stopPropagation(); if (e.target !== d) return; e.preventDefault(); w.back(); });
   // Zurück-Taste am Handy schließt das Fenster, nicht das Dashboard
   const key = `r${Date.now()}${Math.random()}`; let popped = false; const pop = () => { if (history.state?.rondoWindow !== key && ![...open].some((x) => x !== w && x.key === history.state?.rondoWindow && x.key > key)) { popped = true; d.close(); } };
   w.key = key; history.pushState({ ...history.state, rondoWindow: key }, ""); addEventListener("popstate", pop);
-  d.addEventListener("close", (e) => { if (e.target !== d) return; e.stopPropagation(); removeEventListener("popstate", pop); removeEventListener("resize", fit); open.delete(w); d.remove(); gone?.(); if (!popped && history.state?.rondoWindow === key) history.back(); });
+  d.addEventListener("close", (e) => { if (e.target !== d) return; e.stopPropagation(); removeEventListener("popstate", pop); removeEventListener("resize", fit); ro.disconnect(); open.delete(w); d.remove(); gone?.(); if (!popped && history.state?.rondoWindow === key) history.back(); });
   const close = () => w.leave(() => d.close());
   w.addEventListener("done", close);
   (root instanceof ShadowRoot ? root : document.body).append(d); d.showModal();
