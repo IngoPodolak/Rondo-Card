@@ -202,9 +202,9 @@ test("Neuer Termin: Tag und Uhrzeit aus dem Titel", () => {
   assert.deepEqual(q("Guten Morgen Yoga"), ["Guten Morgen Yoga", undefined, undefined]); assert.deepEqual(q("Raum 12 streichen"), ["Raum 12 streichen", undefined, undefined]); assert.deepEqual(q("Tomorrow 9:30 dentist"), ["dentist", "2026-12-27", "09:30"]);
 });
 import { settings as SET } from "../src/settings.ts"; import { HA_DESIGN as HD } from "../src/design.js";
-test("Designs: der Umschalter gilt, eine eigene Wahl in Rondo hat Vorrang", () => {
+test("Designs: die gemeinsame Wahl gilt, die Vorgabe für alle nur ohne eigene Wahl", () => {
   const dash = ((globalThis as any).location?.pathname ?? "").split("/")[1] || "lovelace", got = (s: string) => { HD.set(dash, { style: s, alpha: 0.4, blur: 20 }); return SET.look.style; };
   assert.deepEqual(["none", "dark", "light", "oled", "mirror", "frosted", "frosted_light", "liquid", "glow", "quatsch"].map(got), ["theme", "standard", "light", "oled", "mirror", "glass", "glass", "liquid", "glow", "theme"]);
-  SET.data.user = { style: "mirror" }; assert.equal(got("light"), "mirror"); SET.data.user = {}; HD.set(dash, null); assert.equal(SET.look.style, "theme");
+  SET.data.system = { style: "mirror" }; SET.ping(); assert.equal(got("light"), "light"); HD.set(dash, null); assert.equal(SET.look.style, "mirror"); SET.data.system = {}; SET.ping(); assert.equal(SET.look.style, "theme");
   for (const s of HD.LIST.slice(1)) { const v = HD.vars({ style: s }); assert.ok(v["--primary-text-color"] && v["--bubble-main-background-color"], s); } assert.deepEqual(HD.vars({ style: "none" }), {});
 });

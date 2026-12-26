@@ -25,14 +25,14 @@ Round tiles for Home Assistant. One tile per room or device, set up by tapping a
 - **Trade tiles** for heating, shading, light, and windows and doors in the whole house, with home, away, night and holiday. Collapsed they only list what is open or on. Expanded they show a structured overview of all devices, and the window compares the curves of all rooms.
 - **Light symbols** show what kind of light it is. Rondo reads ceiling, spot, wall, cove, indirect, strip and more from the name, and several lights together have their own symbol. You can change it for every lamp.
 - **Calendar:** next event with time left, expanded with week strip, events, clock and week number. The window shows a list, two weeks and the month. You can add events there if the calendar allows it.
-- **Frosted glass and smart mirror style:** tiles with a light edge and a tint in the device color. Also Light, OLED, Smart mirror (only text, lines and color), Liquid glass and Window glow. Rondo follows the `hc-style-card` style switcher or its own choice in the central settings.
+- **Frosted glass and smart mirror style:** tiles with a light edge and a tint in the device color. Also Light, OLED, Smart mirror (only text, lines and color), Liquid glass and Window glow. Rondo and the `hc-style-card` style switcher share one setting.
 - **Weather:** animated icons and backgrounds, charts for temperature, humidity, rain, wind and UV, by days or 24 hours. Sizes: tile, large, square or forecast only. The window shows readings, the sun and details for each day. You can add your own cards, for example a rain radar. They only load while the window is open.
 - **Media player:** title, position, volume, source and sound mode, each only if the device supports it.
 - **Lock motion detectors** for 30 minutes, 2 hours, until tomorrow or permanently, with a switch, a helper or an automation.
 - **Navigation bar, button row and free windows.** A free window holds any card and can open by itself, for example when the doorbell rings. Any other card opens it by navigating to `#short-name`.
 - **Room beside the list** for tablet and desktop. If the screen is too narrow, the room opens as a pop-up.
 - **Demo home:** invented rooms and devices to try things out. They live in the browser only and switch nothing.
-- **Looks:** standard, OLED and frosted glass, each for dark and light themes.
+- **Nine designs:** default, dark, light, OLED, smart mirror, frosted glass, frosted light, liquid glass and window glow. The choice in the Rondo settings also applies to the companion cards, for one or all dashboards.
 - German and English.
 
 ## Schedules

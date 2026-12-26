@@ -32,7 +32,7 @@ Runde Kacheln für Home Assistant. Eine Kachel je Raum oder Gerät, eingerichtet
 - **Navigationsleiste, Knopfreihe und freie Fenster.** Ein freies Fenster nimmt jede Karte auf und öffnet sich auf Wunsch von selbst, etwa bei der Türklingel. Jede andere Karte öffnet es über die Navigation nach `#kurzname`.
 - **Raum neben der Liste** für Tablet und Desktop. Ist der Bildschirm zu schmal, öffnet sich der Raum als Pop-up.
 - **Demohaus:** erfundene Räume und Geräte zum Ausprobieren. Sie leben nur im Browser und schalten nichts.
-- **Stile:** Standard, OLED und Milchglas, jeweils für dunkles und helles Design.
+- **Neun Designs:** Standard, Dunkel, Hell, OLED, Smart Mirror, Frosted Glass, Frosted Hell, Liquid Glass und Window Glow. Die Wahl in den Rondo-Einstellungen gilt auch für die passenden weiteren Karten, für ein oder für alle Dashboards.
 - Deutsch und Englisch.
 
 ## Zeitpläne

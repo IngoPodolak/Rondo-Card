@@ -5,8 +5,9 @@ import { HA_DESIGN } from "./design.js";
 export const BASE: Obj = {
   symg_tap: "toggle", symg_hold: "popup", symr_tap: "popup", symr_hold: "toggle", btn_tap: "toggle", btn_hold: "mode", tile_tap: "grow", tile_hold: "popup",
   press: 500, reset: 10, light_tile: "two", light_room: "one", light_color: true, cover: "closed", angle: "deg", angle0: 90, angle100: 0,
-  style: "auto", glass: "auto", transparency: 55, blur: 18, corners: "round", hc_card: true, lock: 120, ask_outlet: true, room_line: "climate",
+  style: "auto", glass: "auto", corners: "round", hc_card: true, lock: 120, ask_outlet: true, room_line: "climate",
 };
+const OLD = { standard: "dark", glass: "frosted" };
 export type Scope = "user" | "system";
 class Settings extends EventTarget {
   data: Record<Scope, Obj> = { user: {}, system: {} };
@@ -24,7 +25,10 @@ class Settings extends EventTarget {
     let on = false; const c = h.connection, ask = () => { if (on) return; on = true; c.subscribeMessage((m: any) => { live.server = !!m; live.rooms = m?.rooms ?? {}; live.locks = m?.locks ?? {}; live.plans = m?.plans ?? {}; live.house = m?.house; live.sun = m?.sun; live.thermostats = m?.thermostats ?? {}; this.ping(); }, { type: "rondo/subscribe" }).catch(() => { on = false; }); };
     ask(); c.addEventListener?.("ready", ask);
   }
-  ping() { this.dispatchEvent(new Event("change")); }
+  ping() {
+    // „Für alle“ gewähltes Design ist die Vorgabe sämtlicher eigenen Karten, bis jemand selbst wählt
+    const a = this.all, s = (OLD as Obj)[a.style] ?? a.style; HA_DESIGN.fallback(s && s !== "auto" ? { style: s === "frosted" && a.glass === "light" ? "frosted_light" : s, transparency: a.transparency ?? 55, blur: a.blur ?? 18 } : undefined);
+    this.dispatchEvent(new Event("change")); }
   get all(): Obj { return { ...BASE, ...this.data.system, ...this.data.user }; }
   get opt(): Opt { return this.all as unknown as Opt; }
   /** Wert, der ohne eigene Angabe gelten würde. */
@@ -38,10 +42,9 @@ class Settings extends EventTarget {
   }
   save(h: Hass, scope: Scope, d: Obj) { this.data[scope] = d; this.ping(); return h.callWS({ type: `frontend/set_${scope}_data`, key: "rondo", value: d }); }
   setAnim(v: string) { this.anim = v; try { localStorage.setItem("rondo-anim", v); } catch { /* gesperrt */ } this.ping(); }
-  /** Stil samt Glaswerten. „Wie das Dashboard“ folgt dem Stil-Umschalter der Ansicht, ohne ihn dem Design. */
+  /** Stil samt Glaswerten. Die Wahl liegt im gemeinsamen Speicher aller eigenen Karten. */
   get look(): { style: string; alpha: number; blur: number; light?: boolean } {
-    const a = this.all, own = { style: a.style, alpha: (100 - a.transparency) / 100, blur: a.blur };
-    if (a.style !== "auto") return own; const d = HA_DESIGN.now(), M: Obj = { none: "theme", dark: "standard", light: "light", oled: "oled", mirror: "mirror", frosted: "glass", frosted_light: "glass", liquid: "liquid", glow: "glow" };
+    const d = HA_DESIGN.now(), M: Obj = { none: "theme", dark: "standard", light: "light", oled: "oled", mirror: "mirror", frosted: "glass", frosted_light: "glass", liquid: "liquid", glow: "glow" };
     return { style: M[d.style], alpha: d.alpha, blur: d.blur, light: HA_DESIGN.glass(d.style) ? d.style === "frosted_light" : undefined };
   }
 }

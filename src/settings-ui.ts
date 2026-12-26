@@ -6,18 +6,29 @@ import { ACTIONS } from "./fields.ts";
 import { t, setLang } from "./i18n.ts";
 import { colors } from "./style.ts";
 import { modal, ui } from "./ui.ts";
+import { HA_DESIGN } from "./design.js";
 export class RondoSettings extends LitElement {
-  static properties = { hass: { attribute: false }, scope: { state: true } };
-  declare hass: Hass; declare scope: Scope;
-  constructor() { super(); this.scope = "user"; }
+  static properties = { hass: { attribute: false }, scope: { state: true }, every: { state: true } };
+  declare hass: Hass; declare scope: Scope; declare every: boolean;
+  constructor() { super(); this.scope = "user"; this.every = false; }
   private on = () => this.requestUpdate();
-  connectedCallback() { super.connectedCallback(); settings.addEventListener("change", this.on); }
-  disconnectedCallback() { super.disconnectedCallback(); settings.removeEventListener("change", this.on); }
+  connectedCallback() { super.connectedCallback(); settings.addEventListener("change", this.on); window.addEventListener("ha-design", this.on); }
+  disconnectedCallback() { super.disconnectedCallback(); settings.removeEventListener("change", this.on); window.removeEventListener("ha-design", this.on); }
   private get v() { const d = settings.data; return this.scope === "user" ? settings.all : { ...Object.fromEntries(Object.keys(settings.all).map((k) => [k, settings.under("system", k)])), ...d.system }; }
   private set = (k: string, v: any) => settings.set(this.hass, this.scope, k, v);
   private sel(k: string, o: [any, string][], l = "") { const v = this.v[k]; return html`<select id=${k} aria-label=${l || nothing} @change=${(e: any) => this.set(k, o[e.target.selectedIndex][0])}>${o.map((x) => html`<option ?selected=${x[0] === v}>${x[1]}</option>`)}${o.some((x) => x[0] === v) ? nothing : html`<option selected disabled>${typeof v === "object" ? t("Eigene Aktion") : v}</option>`}</select>`; }
   private seg(k: string, o: [any, string][]) { return html`<div class="seg" role="group">${o.map((x) => html`<button aria-pressed=${this.v[k] === x[0]} @click=${() => this.set(k, x[0])}>${t(x[1])}</button>`)}</div>`; }
-  private rng(k: string, max: number, u: string) { return html`<input id=${k} type="range" min="0" max=${max} .value=${String(this.v[k])} @change=${(e: any) => this.set(k, +e.target.value)}><b>${this.v[k]} ${u}</b>`; }
+  /** Zentrale Design-Wahl: gilt für Rondo, alle eigenen Karten und den Stil-Umschalter. */
+  private designs() {
+    const h = this.hass, sys = this.scope === "system", d = HA_DESIGN.now(), raw = HA_DESIGN.stored(), N = HA_DESIGN.NAMES[h.language?.startsWith("de") ? "de" : "en"], own = { transparency: raw?.transparency ?? Math.round(100 - d.alpha * 100), blur: d.blur }, v = this.v;
+    const cur = sys ? (({ auto: "none", standard: "dark", glass: "frosted" } as any)[v.style] ?? v.style) : d.style, val = sys ? { transparency: v.transparency ?? 55, blur: v.blur ?? 18 } : own;
+    const put = (x: any) => sys ? settings.save(h, "system", { ...settings.data.system, style: cur, ...val, ...x }) : HA_DESIGN.save(h, { style: cur, ...val, ...x }, this.every);
+    const rng = (k: "transparency" | "blur", max: number, u: string) => html`<input id=${k} type="range" min="0" max=${max} .value=${String(val[k])} @change=${(e: any) => put({ [k]: +e.target.value })}><b>${val[k]} ${u}</b>`, L = (l: string, c: any, f = "") => html`<div class="f"><label for=${f || nothing}>${t(l)}</label>${c}</div>`;
+    return html`<h3>${t("Design")}</h3><p class="mut">${t(sys ? "Vorgabe für alle Benutzer, die noch nichts gewählt haben." : "Gilt für Rondo und alle eigenen Karten, sofort und auf allen deinen Geräten.")}</p>
+      ${sys ? nothing : L("Umschalten auf", html`<div class="seg" role="group">${([[false, "Dieses Dashboard"], [true, "Alle Dashboards"]] as [boolean, string][]).map((x) => html`<button aria-pressed=${this.every === x[0]} @click=${() => (this.every = x[0])}>${t(x[1])}</button>`)}</div>`)}
+      <div class="dg" role="group" aria-label=${t("Design")}>${HA_DESIGN.LIST.map((k: string) => html`<button data-st=${k} aria-pressed=${cur === k} @click=${() => put({ style: k })}><i class=${k}></i>${N[k]}</button>`)}</div>
+      ${HA_DESIGN.glass(cur) ? html`${L("Durchsichtigkeit", rng("transparency", 95, "%"), "transparency")}${L("Unschärfe", rng("blur", 40, "px"), "blur")}` : nothing}`;
+  }
   render() {
     const h = this.hass; if (!h) return nothing; setLang(h); settings.connect(h);
     const act = ACTIONS.map((a) => [a[0], t(a[1])] as [string, string]), L = (l: string, c: any, f = "") => html`<div class="f"><label for=${f || nothing}>${t(l)}</label>${c}</div>`;
@@ -25,6 +36,7 @@ export class RondoSettings extends LitElement {
     return html`<div class="w"><header><h2>${t("Rondo-Einstellungen")}</h2><button class="ib" aria-label=${t("Schließen")} @click=${() => this.dispatchEvent(new Event("done"))}><ha-icon icon="mdi:close"></ha-icon></button></header><div class="b">
       ${L("Gilt für", html`<div class="seg" role="group">${([["user", "Nur mich"], ["system", "Alle"]] as [Scope, string][]).map((x) => html`<button aria-pressed=${this.scope === x[0]} ?disabled=${x[0] === "system" && !h.user?.is_admin} @click=${() => (this.scope = x[0])}>${t(x[1])}</button>`)}</div>`)}
       <p class="mut">${t(h.user?.is_admin ? "Eigene Werte haben Vorrang vor denen für alle." : "Nur Administratoren können für alle ändern.")}</p>
+      ${this.designs()}
       <h3>${t("Bedienung")}</h3><div class="tab"><span></span><b>${t("Kurz drücken")}</b><b>${t("Lang drücken")}</b>
       ${[["symg", "Symbol bei Geräten"], ["symr", "Symbol bei Räumen"], ["btn", "Knöpfe auf der Kachel"], ["tile", "Kachel, Name und freie Fläche"]].map(([k, n]) => html`<span>${t(n)}</span>${this.sel(k + "_tap", act, `${t(n)}: ${t("Kurz drücken")}`)}${this.sel(k + "_hold", act, `${t(n)}: ${t("Lang drücken")}`)}`)}</div>
       ${L("Lang bedeutet", this.sel("press", [300, 400, 500, 700, 1000].map((n) => [n, `${(n / 1000).toLocaleString(h.locale?.language)} ${t("Sekunden")}`])), "press")}
@@ -40,14 +52,13 @@ export class RondoSettings extends LitElement {
       ${L("Gemeinsame Räume und Sperrdauer", html`<span class="mut">${t(live.server ? "Rondo-Integration aktiv" : "braucht die Rondo-Integration")}</span>`)}
       ${customElements.get("home-connect-card") ? L("Home Connect Card für Klima und Geräte nutzen", html`<button class="tog" role="switch" aria-label=${t("Home Connect Card für Klima und Geräte nutzen")} aria-checked=${this.v.hc_card} @click=${() => this.set("hc_card", !this.v.hc_card)}></button>`) : nothing}
       <h3>${t("Aussehen")}</h3>
-      ${L("Design", html`<select aria-label=${t("Design")} @change=${(e: any) => this.set("style", e.target.value)}>${[["auto", "Wie das Dashboard"], ["standard", "Rondo"], ["light", "Hell"], ["oled", "OLED"], ["mirror", "Smart Mirror"], ["glass", "Milchglas"], ["liquid", "Liquid Glass"], ["glow", "Window Glow"]].map(([k, n]) => html`<option value=${k} ?selected=${this.v.style === k}>${t(n)}</option>`)}</select>`)}
-      ${this.v.style === "auto" ? html`<p class="mut">${t("Rondo folgt dem Stil-Umschalter des Dashboards, sonst dem Design von Home Assistant.")}</p>` : nothing}
-      ${["glass", "liquid", "glow"].includes(this.v.style) ? html`${L("Glas", this.seg("glass", [["auto", "Auto"], ["dark", "Dunkel"], ["light", "Hell"]]))}${L("Durchsichtigkeit", this.rng("transparency", 90, "%"), "transparency")}${L("Unschärfe", this.rng("blur", 40, "px"), "blur")}` : nothing}
       ${L("Ecken", this.seg("corners", [["round", "Rund"], ["soft", "Weich"], ["square", "Kantig"]]))}
       ${L("Animationen auf diesem Gerät", html`<div class="seg" role="group">${[["full", "Voll"], ["low", "Sparsam"], ["off", "Aus"]].map((x) => html`<button aria-pressed=${settings.anim === x[0]} @click=${() => settings.setAnim(x[0])}>${t(x[1])}</button>`)}</div>`)}
       <button class="chip" @click=${() => settings.save(h, this.scope, {})}><ha-icon icon="mdi:restore"></ha-icon>${t("Alles zurücksetzen")}</button></div></div>`;
   }
-  static styles = [colors, ui, css`:host{height:100%}.w{height:100%;display:flex;flex-direction:column}header{display:flex;justify-content:space-between;align-items:center;padding:14px 16px 14px 22px;border-bottom:1px solid #292b30}.b{overflow:auto;padding:8px 22px 24px;flex:1}h3{margin:24px 0 8px;font-size:15px}.b>.chip{margin-top:18px}.f>label{flex:1 1 150px}.f>select{flex-basis:170px;width:170px}
+  static styles = [colors, ui, css`.dg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}.dg button{display:flex;flex-direction:column;align-items:center;gap:7px;padding:12px 4px 10px;border-radius:18px;font-size:12px;font-weight:560;background:var(--btn);text-align:center}.dg button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--or)}
+    .dg i{width:44px;height:26px;border-radius:13px;background:#6b6e76}.dg .dark{background:linear-gradient(160deg,#3a3b42,#1d1e22)}.dg .light{background:#fff;box-shadow:0 0 0 1px #0002}.dg .oled{background:linear-gradient(90deg,#ff7a1f 30%,#000 0)}.dg .mirror{background:#000;box-shadow:inset 0 0 0 1.5px #f6f7f9}.dg :is(.frosted,.frosted_light,.liquid,.glow){background:linear-gradient(120deg,#5b7fa6,#a26f8f)}.dg .frosted{box-shadow:inset 0 0 0 20px rgba(22,24,28,.45)}.dg .frosted_light{box-shadow:inset 0 0 0 20px rgba(255,255,255,.6)}.dg .liquid{box-shadow:inset 0 2px 3px #fffb,inset 0 -1px 2px #fff6}.dg .glow{background:radial-gradient(circle at 20% 20%,#ffc447,#3b3440 75%)}
+    :host{height:100%}.w{height:100%;display:flex;flex-direction:column}header{display:flex;justify-content:space-between;align-items:center;padding:14px 16px 14px 22px;border-bottom:1px solid #292b30}.b{overflow:auto;padding:8px 22px 24px;flex:1}h3{margin:24px 0 8px;font-size:15px}.b>.chip{margin-top:18px}.f>label{flex:1 1 150px}.f>select{flex-basis:170px;width:170px}
     .tab{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px 10px;align-items:center;padding-bottom:10px;border-bottom:1px solid #292b30}.tab select{width:100%;min-width:0}.tab b{font-size:13px;font-weight:560;color:var(--mut)}
     @container (max-width:480px){.b{padding:8px 16px 24px}.tab{grid-template-columns:1fr 1fr}.tab span{grid-column:1/-1;margin-top:6px}.tab>span:first-child{display:none}.seg button{padding:0 9px}}`];
 }
