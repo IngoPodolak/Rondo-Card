@@ -83,7 +83,7 @@ function inkDark(el: Element, or: boolean): boolean {
 /** Farbwelt an ein Element schreiben: Stil, Ecken, Animation, Glaswerte. */
 export function applyLook(el: HTMLElement, h: Hass) {
   const s = settings.all, l = settings.look, dark = h.themes?.darkMode !== false, G = ["glass", "liquid", "glow"].includes(l.style), bright = G ? l.light ?? (s.glass === "auto" ? brightBg(el) ?? !dark : s.glass === "light") : false;
-  const black = l.style === "oled" || l.style === "mirror", ink = l.style === "theme" && inkDark(el, !dark), g = bright ? "glass-light" : "glass"; el.toggleAttribute("frost", !black);
+  const black = l.style === "oled" || l.style === "mirror", ink = l.style === "theme" && inkDark(el, !dark), g = bright ? "glass-light" : "glass"; el.toggleAttribute("frost", !black && l.style !== "theme");
   el.setAttribute("look", G ? (l.style === "glass" ? g : `${g} ${l.style}`) : l.style === "theme" ? (ink ? "theme light" : "theme") : l.style === "mirror" ? "oled mirror" : l.style === "light" ? "light" : l.style === "oled" ? "oled" : l.style === "standard" && s.style === "auto" ? "standard" : dark ? "standard" : "light");
   el.setAttribute("corners", s.corners); el.setAttribute("anim", settings.anim);
   // Auf Glas bleibt immer so viel Fläche stehen, dass Text lesbar ist

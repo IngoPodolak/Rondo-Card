@@ -18,10 +18,12 @@ export const looks = css`
   :host([look~=glass-light]){color-scheme:light;--card:rgba(255,255,255,var(--a));--edge:rgba(255,255,255,.8);--btn:rgba(255,255,255,.8);--trk:rgba(20,30,50,.1);--line:rgba(20,30,50,.3);--ink:#12151b;--mut:#363c47;--or:#f47a1c;--bl:#4a9bff;--te:#14b8a6;--cy:#2bb3ea;--gr:#3cc274;--re:#f0665b;--ye:#ffb400;--f0:40%;--f1:70%}
   :host([look^=glass]) .t,:host([look^=glass]) .mini{-webkit-backdrop-filter:blur(var(--blur)) saturate(1.3);backdrop-filter:blur(var(--blur)) saturate(1.3)}
   :host([look~=light]) .sym,:host([look~=glass-light]) .sym{color:color-mix(in srgb,var(--c) 58%,#000)}
-  :host([look~=theme]){--card:var(--bubble-button-main-background-color,var(--bubble-main-background-color,var(--ha-card-background,var(--card-background-color,#1c1c1c))));--ink:var(--primary-text-color,#f2f3f5);--mut:var(--secondary-text-color,#a2a5ad);--edge:transparent;
-    --btn:color-mix(in srgb,var(--ink) 11%,transparent);--trk:color-mix(in srgb,var(--ink) 9%,transparent);--line:color-mix(in srgb,var(--ink) 22%,transparent)}
+  :host([look~=theme]){--card:var(--bubble-button-main-background-color,var(--bubble-main-background-color,var(--background-color-2,var(--secondary-background-color,var(--card-background-color,#282828)))));--ink:var(--primary-text-color,#f2f3f5);--mut:var(--secondary-text-color,#a2a5ad);--edge:transparent;
+    --btn:var(--bubble-sub-button-background-color,var(--bubble-icon-background-color,var(--bubble-secondary-background-color,var(--card-background-color,var(--ha-card-background,#1c1c1c)))));--sym:10%;--f0:55%;--f1:55%;--trk:color-mix(in srgb,var(--ink) 9%,transparent);--line:color-mix(in srgb,var(--ink) 22%,transparent)}
   :host([look~=theme][corners=round]){--r:var(--bubble-button-border-radius,var(--bubble-border-radius,28px))}
   :host([look~=theme]) .t,:host([look~=theme]) .mini{-webkit-backdrop-filter:var(--ha-card-backdrop-filter,none);backdrop-filter:var(--ha-card-backdrop-filter,none)}
+  /* Standard: flach wie Bubble Card. Nur Licht füllt die Kachel, andere Geräte zeigen ihre Farbe im Symbol und in den Knöpfen. */
+  :host([look~=theme]:not([drag])) .bgs:not(.lit) .fill:not(.live){opacity:0}
   /* Milchglas: feine Lichtkante und ein Schimmer in der Farbe des Geräts. Nur Verläufe, damit auch schwache Tablets flüssig bleiben. */
   :host([frost]){--gl:rgba(255,255,255,.15);--gh:color-mix(in srgb,var(--ink) 8%,transparent);--gm:color-mix(in srgb,var(--ink) 1.5%,transparent);--rim:inset 0 1px 0 var(--gl),inset 0 0 0 1px color-mix(in srgb,var(--ink) 7%,transparent);--sheen:linear-gradient(160deg,var(--gh),var(--gm) 55%,color-mix(in srgb,var(--ink) 4%,transparent))}
   :host([frost][look~=light]),:host([frost][look~=glass-light]){--gl:rgba(255,255,255,.95);--gh:rgba(255,255,255,.6);--gm:transparent;--rim:inset 0 1px 0 var(--gl),inset 0 0 0 1px rgba(20,30,50,.05),0 1px 5px rgba(30,40,60,.07)}

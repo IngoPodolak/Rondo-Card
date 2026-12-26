@@ -467,7 +467,7 @@ export class RondoCard extends LitElement {
     if (open) this.seen = true;
     const heat = f?.id === "temp", line = this.line(f), i = f && !heat && size !== "half" ? this.fns.push(f) - 1 : -1;
     return html`<div class="t ${!this.edit && !this.room && isBeside(c) ? "cur" : ""} ${open ? "open" : ""} ${grad ? "ongrad" : ""}" style="--c:${col}" @pointerdown=${ev.p} @click=${ev.c} @keydown=${ev.k} @contextmenu=${this.noMenu}>
-      <div class="r ${f && i >= 0 ? "can" : ""}">${f && (i >= 0 || (heat && size !== "half")) ? html`<div class="bgs ${this.cls("slider")}" data-part="slider">${this.fill(f)}</div>` : nothing}
+      <div class="r ${f && i >= 0 ? "can" : ""}">${f && (i >= 0 || (heat && size !== "half")) ? html`<div class="bgs ${H.dom(f.ids[0] ?? "") === "light" ? "lit" : ""} ${this.cls("slider")}" data-part="slider">${this.fill(f)}</div>` : nothing}
         ${sym}<button class="tx ${this._tight ? "tight" : ""} ${this.cls("name")}" data-z="tile" data-part="name" aria-expanded=${size === "row" && this.e.footer.length ? open : nothing}><b>${name}</b>${line ? html`<span>${line}</span>` : nothing}</button>
         ${i >= 0 ? html`<div class="a11y" data-fs=${i} role="slider" tabindex=${this.edit ? -1 : 0} aria-label="${name}: ${t(LABEL[f!.id])}" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${Math.round(this.pct(f!))} aria-valuetext=${this.text(f!)}></div>` : nothing}
         ${size !== "half" && this.e.buttons.length ? html`<div class="kn">${heat && this._m && !c.entity ? this.stepper(f!) : this.e.buttons.map((b, j) => this.button(b, j))}</div>` : nothing}
