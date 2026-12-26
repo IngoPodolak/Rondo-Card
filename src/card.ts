@@ -37,7 +37,7 @@ export class RondoCard extends LitElement {
   static getStubConfig() { return {}; }
   setConfig(c: Obj) { validate(c); this.raw_ = c; this._c = merged(c); this.toggleAttribute("part", KINDS.includes(c.kind)); }
   getCardSize() { return this._c?.size === "large" ? 4 : 1; }
-  getGridOptions() { const s = this._c?.size; if (this._c?.kind === "trade") return { columns: 12, rows: "auto", min_columns: 6 }; if (KINDS.includes(this._c?.kind)) return { columns: "full", rows: "auto", min_columns: 6 }; return { columns: s === "mini" ? 2 : s === "half" ? 6 : 12, rows: "auto", min_columns: s === "mini" ? 1 : s === "half" ? 4 : 6 }; }
+  getGridOptions() { const s = this._c?.size; if (["trade", "energy"].includes(this._c?.kind)) return { columns: 12, rows: "auto", min_columns: 6 }; if (KINDS.includes(this._c?.kind)) return { columns: "full", rows: "auto", min_columns: 6 }; return { columns: s === "mini" ? 2 : s === "half" ? 6 : 12, rows: "auto", min_columns: s === "mini" ? 1 : s === "half" ? 4 : 6 }; }
   private force = false;
   private onSet = () => { this.force = true; if (this.rooms !== live.rooms && this.raw_) { this.rooms = live.rooms; this._c = merged(this.raw_); } this.requestUpdate(); };
   connectedCallback() {
@@ -54,7 +54,7 @@ export class RondoCard extends LitElement {
     if (this.force) { this.force = false; return true; }
     // Freie Fenster sind auf der Seite unsichtbar, ihre Auslöser prüft die Zeile darüber
     if (this._c?.kind === "window" && !this.edit && this.hasUpdated && ch.size === 1 && ch.has("hass")) return false;
-    if (KINDS.includes(this._c?.kind) || this._c?.demo) return true;
+    if (KINDS.includes(this._c?.kind) || this._c?.demo || this._c?.floor) return true;
     if (ch.size !== 1 || !ch.has("hass")) return true;
     const o = ch.get("hass"), h = this.hass;
     return !o || o.locale !== h.locale || o.themes !== h.themes || o.entities !== h.entities || o.areas !== h.areas || this.ids.some((id) => o.states[id] !== h.states[id]);
@@ -445,10 +445,12 @@ export class RondoCard extends LitElement {
   }
   render() {
     const h = this.hass, c = this._c; if (!h || !c) return nothing;
-    if (c.kind === "section") return this.section();
+    const house = () => html`<rondo-house .hass=${h} .config=${c} ?edit=${this.edit} ?preview=${this.preview} .expanded=${this.expanded}></rondo-house>`;
+    if (c.kind === "section" && !(c.demo && !h.demo)) return c.floor ? house() : this.section();
     if (c.demo && !h.demo) return html`<rondo-card .hass=${demo.hass(h)} ?edit=${this.edit} .preview=${this.preview} .sel=${this.sel} .expanded=${this.expanded} @hass-more-info=${(e: Event) => noDetails(this, e)} ${cfgRef(c)}></rondo-card>`;
     if (c.entity && H.dom(c.entity) === "weather" && !c.kind) return html`<rondo-weather .hass=${h} .config=${c} ?edit=${this.edit} .expanded=${this.expanded}></rondo-weather>`;
     if (c.entity && H.dom(c.entity) === "calendar" && !c.kind) return html`<rondo-calendar .hass=${h} .config=${c} ?edit=${this.edit} .expanded=${this.expanded}></rondo-calendar>`;
+    if (c.kind === "alerts" || c.kind === "energy" || (!c.kind && c.entity && ["camera", "select", "input_select"].includes(H.dom(c.entity)) && !c.buttons && (c.size ?? "row") === "row")) return house();
     if (c.kind === "trade") return html`<rondo-trade .hass=${h} .config=${c} ?edit=${this.edit}></rondo-trade>`;
     if (KINDS.includes(c.kind)) return html`<rondo-extra .hass=${h} .config=${c} ?edit=${this.edit} ?preview=${this.preview} .sel=${this.sel}></rondo-extra>`;
     if (!c.area && !c.entity) return html`<div class="t"><div class="r"><span class="sym" style="--c:var(--bl)"><ha-icon icon="mdi:shape-plus-outline"></ha-icon></span><span class="tx"><b>Rondo</b><span>${t("Raum oder Gerät wählen")}</span></span></div></div>`;

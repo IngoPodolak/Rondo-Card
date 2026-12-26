@@ -45,7 +45,8 @@ export class RondoTrade extends LitElement {
   private seen = new Set<string>();
   willUpdate() { this.at = Date.now(); if (!this.hass) return; setLang(this.hass); applyLook(this, this.hass); }
   private get k(): Kind { return this.config.trade; }
-  private list(): Target[] { return P.targets(this.hass, this.k, this.config.hide); }
+  private list(): Target[] { const f = this.config.floor, l = P.targets(this.hass, this.k, this.config.hide); return f && f !== "all" ? l.filter((x) => x.area && this.hass.areas?.[x.area]?.floor_id === f) : l; }
+  private wins(): Open[] { const h = this.hass, f = this.config.floor, l = openings(h, this.config.hide); return f && f !== "all" ? l.filter((x) => h.areas?.[H.areaOf(h, x.id)]?.floor_id === f) : l; }
   private win(c: Obj) { if (!this.edit) openWindow(this, c, this.hass); }
   private all(l: Target[]) { return l.flatMap((x) => x.entities).filter((id) => !H.dead(this.hass, id)); }
   /** Alle Räume wärmer oder kälter, bis der nächste Wechsel im Zeitplan kommt. Mehrere Tipps werden zusammengefasst. */
@@ -54,7 +55,7 @@ export class RondoTrade extends LitElement {
   private sum(l: Target[]): string {
     const h = this.hass, cov = settings.all.cover; if (this._n) return `${t("Alle Räume")} ${this._n > 0 ? "+" : "−"} ${num(Math.abs(this._n))}°`;
     const say = (l2: string[], w: string) => `${l2.length} ${t(w)}: ${l2.slice(0, 8).join(", ")}`;
-    if ((this.config.trade as string) === "open") { const o = openings(h, this.config.hide), b = o.filter((x) => x.bad); return b.length ? say(b.map((x) => x.n), "offen") : t(o.length ? "Alles zu" : "Keine Fenster oder Türen gefunden"); }
+    if ((this.config.trade as string) === "open") { const o = this.wins(), b = o.filter((x) => x.bad); return b.length ? say(b.map((x) => x.n), "offen") : t(o.length ? "Alles zu" : "Keine Fenster oder Türen gefunden"); }
     if (this.k === "heat") { const m = P.houseOf(h).mode, on = l.filter((x) => H.isOn(h, x.entities[0])), ok = on.filter((x) => H.gauge(h, x.entities[0])?.reached).length, v = l.map((x) => +H.attr(h, x.entities[0]).current_temperature).filter((x) => !isNaN(x)), avg = v.length ? `Ø ${num(v.reduce((a, b) => a + b, 0) / v.length)}°` : ""; return [m && m !== "home" && P.canPlan(h) ? t(P.MODES[m][0]) : "", on.length ? `${ok} ${t("von")} ${on.length} ${t("am Ziel")}` : t("alles aus"), avg].filter(Boolean).join(", "); }
     if (this.k === "cover") { const p = l.map((x) => this.pos(x)).filter((x): x is number => x !== undefined), z = p.filter((x) => x <= 2).length, o = p.filter((x) => x >= 98).length, mid = p.length - z - o; return [z ? `${z} ${t("zu")}` : "", mid ? `${mid} ${t("teilweise")}` : "", o ? `${o} ${t("offen")}` : ""].filter(Boolean).join(", ") || t(cov ? "nicht erreichbar" : ""); }
     const n = this.all(l).filter((id) => H.isOn(h, id)).length; const on = l.filter((x) => x.entities.some((id) => H.isOn(h, id))).map((x) => x.name); return n ? (this._open || this.big ? `${n} ${t(n === 1 ? "Lampe an" : "Lampen an")}` : say(on, "an")) : t("Alles aus");
@@ -130,7 +131,7 @@ export class RondoTrade extends LitElement {
     return html`<h3>${t("Heute")}</h3>${w.map(([x, p]) => html`<button class="br ${p.enabled ? "" : "off"}" @click=${() => this.win({ kind: "plan", plan: this.k, target: x })}><b>${x.name}</b><span>${P.segs(p, d, S).map((s) => html`<i style="left:${(s.a / P.DAY) * 100}%;width:${((s.e - s.a) / P.DAY) * 100}%;background:${P.css(P.rgb(h, this.k, s.v))}"></i>`)}<em style="left:${(P.nowMin() / P.DAY) * 100}%"></em></span></button>`)}`;
   }
   render() {
-    const h = this.hass, c = this.config; if (!h || !c) return nothing; const T = TRADES[c.trade] ?? TRADES.heat, open = (c.trade as string) === "open", l = open ? [] : this.list(), o = open ? openings(h, c.hide) : [], bad = o.some((x) => x.bad), ic = expand("icon", c.icon), col = named(ic.color) ?? (open ? (bad ? "var(--re)" : "var(--gr)") : T[2]);
+    const h = this.hass, c = this.config; if (!h || !c) return nothing; const T = TRADES[c.trade] ?? TRADES.heat, open = (c.trade as string) === "open", l = open ? [] : this.list(), o = open ? this.wins() : [], bad = o.some((x) => x.bad), ic = expand("icon", c.icon), col = named(ic.color) ?? (open ? (bad ? "var(--re)" : "var(--gr)") : T[2]);
     this.seen = new Set(l.flatMap((x) => x.entities));
     const active = open ? bad : this.k === "heat" ? l.some((x) => H.isOn(h, x.entities[0])) : this.k === "cover" ? l.some((x) => (this.pos(x) ?? 100) < 98) : this.all(l).some((id) => H.isOn(h, id));
     if (this.big) return html`${open ? html`${o.filter((x) => x.bad).map((x) => html`<rondo-card .hass=${h} ${cfgRef({ entity: x.id })}></rondo-card>`)}<div class="sb bx2">${this.opens(o.filter((x) => !x.bad))}</div>` : html`${this.k === "cover" ? this.big3(l) : html`<div class="kb">${this.keys(l)}<span>${this.sum(l)}</span></div>`}${this.house()}${this.k === "heat" ? this.compare(l) : nothing}${this.plans()}${this.bars(l)}<h3>${t(this.k === "light" ? "Lampen" : "Räume")}</h3>${this.k === "heat" ? html`<div class="gr">${l.flatMap((x): Obj[] => x.entities.map((id) => ({ entity: id, ...(x.area && x.entities.length === 1 ? { name: x.name } : {}) }))).map((q) => html`<rondo-card .hass=${h} ${cfgRef(q)}></rondo-card>`)}</div>` : html`<div class="sb bx2">${this.sub(l, o)}</div>`}`}`;

@@ -81,6 +81,8 @@ export function itemMeta(h: Hass, b: Obj): { n: string; i: string } {
 }
 const VALUE = ["sensor", "zone", "person", "device_tracker", "weather", "number", "input_number", "select", "input_select", "climate", "lock", "alarm_control_panel", "calendar", "sun", "counter", "timer"];
 
+/** Schloss, Tor und Alarm fragen immer nach, auch wenn es in der Aktion nicht eingetragen ist. */
+export const asked = (a: Obj): Obj => (a?.confirmation || !/^(lock|alarm_control_panel)\.|^cover\..*(open|toggle)/.test(a?.perform_action ?? a?.service ?? "") ? a : { ...a, confirmation: { text: t("Wirklich auslösen?") } });
 export class RondoExtra extends LitElement {
   static properties = { hass: { attribute: false }, config: { attribute: false }, edit: { type: Boolean }, preview: { type: Boolean }, sel: { attribute: false }, _ask: { state: true }, _s: { state: true }, _wide: { state: true } };
   declare hass: Hass; declare config: Obj; declare edit: boolean; declare preview: boolean; declare sel?: Sel; declare _s: Obj[]; declare _ask?: number; declare _wide: boolean;
@@ -116,7 +118,7 @@ export class RondoExtra extends LitElement {
   // ---------- Einträge ----------
   private run(b: Obj, hold = false, i = -1) {
     const h = this.hass, id = b.entity;
-    if (b.tap && !hold) return fire(this, "hass-action", { config: { entity: id, tap_action: b.tap }, action: "tap" });
+    if (b.tap && !hold) return fire(this, "hass-action", { config: { entity: id, tap_action: asked(b.tap) }, action: "tap" });
     if (b.path) return go(b.path);
     if (b.window) return void board.open(b.window);
     if (b.area) return void openWindow(this, { area: b.area }, h);
@@ -153,7 +155,7 @@ export class RondoExtra extends LitElement {
     const l = itemsOf(c), empty = html`<span class="hint">${t("Noch leer. Füge im Editor Einträge hinzu.")}</span>`;
     if (c.kind === "nav" && !l.length && !c.items && !board.ready) return nothing;
     if (c.kind === "nav") return html`<div class="nav ${this.edit || this.preview ? "flow" : ""}"><nav aria-label=${t("Navigationsleiste")}>${l.length ? l.map((b, i) => this.item(b, i, true)) : empty}</nav></div>`;
-    if (c.kind === "chips") return html`<div class="row" role="group">${l.length ? l.map((b, i) => this.item(b, i, false)) : this.edit || this.preview ? empty : nothing}</div>`;
+    if (c.kind === "chips") return html`<div class="row ${c.stretch ? "st" : ""}" role="group">${l.length ? l.map((b, i) => this.item(b, i, false)) : this.edit || this.preview ? empty : nothing}</div>`;
     if (c.kind === "beside") return this.edit || this.preview || this._wide ? this.beside() : nothing;
     if (this.edit) return html`<rondo-window inline .hass=${h} .stack=${[c]}></rondo-window>`;
     return this.preview ? html`<div class="note"><ha-icon .icon=${expand("icon", c.icon).icon ?? "mdi:window-maximize"}></ha-icon><span><b>${c.name ?? t("Freies Fenster")}</b><small>${t("Nur beim Bearbeiten sichtbar")}</small></span></div>` : nothing;
@@ -168,6 +170,7 @@ export class RondoExtra extends LitElement {
     :host([frost]:not([look^=glass])) .nav:not(.flow) nav{background:var(--sheen),color-mix(in srgb,var(--btn) 50%,color-mix(in srgb,var(--primary-background-color,#111) 62%,transparent));box-shadow:var(--rim),0 10px 30px rgba(0,0,0,.45)}:host([frost][anim=full]:not([look^=glass])) .nav:not(.flow) nav{-webkit-backdrop-filter:blur(20px) saturate(1.5);backdrop-filter:blur(20px) saturate(1.5)}:host([frost]) .row .i:not(.on):not(.own){background:var(--sheen),var(--card);box-shadow:var(--rim)}:host([look~=mirror]) nav{background:#000;box-shadow:inset 0 0 0 1px var(--ring)}:host([look~=mirror]) nav .i{background:none}:host([look~=mirror]) nav .i.on{background:none;color:var(--k);box-shadow:inset 0 0 0 1.5px var(--k)}:host([look~=mirror]) .row .i.on,:host([look~=mirror]) .row .i.own{background:none}
     .nav::before{content:"";position:fixed;z-index:4;left:var(--x,0);width:var(--w,100vw);bottom:0;height:calc(92px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--primary-background-color,#111) 62%);pointer-events:none}:host([look^=glass]) .nav::before,.nav.flow::before{display:none}
     .nav.flow{height:auto}.nav.flow nav{position:static;width:100%;visibility:visible}nav .i{background:var(--btn)}nav .i.on{background:var(--k);color:#0a0b0d}
+    .row.st{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));overflow:visible}.st .i{height:50px;font-size:14px;border-radius:var(--r)}.st .i.own{background:var(--k)!important;box-shadow:none!important;color:#0a0b0d}:host([look~=mirror]) .st .i.own{background:none!important;color:var(--k);box-shadow:inset 0 0 0 1.5px var(--k)!important}
     .hint{color:var(--mut);font-size:13px;padding:10px}
     .side{position:sticky;top:calc(var(--header-height,56px) + 10px);height:calc(100dvh - var(--header-height,56px) - 34px);display:block}.side.lift{height:calc(100dvh - var(--header-height,56px) - 102px)}.side.ed{position:static;height:auto;max-height:560px;overflow:auto}
     .none,.note{border-radius:var(--r);box-shadow:inset 0 0 0 1.5px var(--line);color:var(--mut)}.none{height:100%;min-height:180px;display:grid;place-content:center;justify-items:center;gap:6px;text-align:center;--mdc-icon-size:34px}.none b{color:var(--ink);font-size:16px}
