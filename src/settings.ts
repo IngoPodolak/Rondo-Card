@@ -1,5 +1,6 @@
 import { live, type Obj } from "./config.ts";
 import type { Hass, Opt } from "./ha.ts";
+import { HA_DESIGN } from "./design.js";
 /** Zentrale Einstellungen. „Für alle“ liegt im Systemspeicher von Home Assistant, „nur mich“ beim Benutzer. */
 export const BASE: Obj = {
   symg_tap: "toggle", symg_hold: "popup", symr_tap: "popup", symr_hold: "toggle", btn_tap: "toggle", btn_hold: "mode", tile_tap: "grow", tile_hold: "popup",
@@ -37,10 +38,11 @@ class Settings extends EventTarget {
   }
   save(h: Hass, scope: Scope, d: Obj) { this.data[scope] = d; this.ping(); return h.callWS({ type: `frontend/set_${scope}_data`, key: "rondo", value: d }); }
   setAnim(v: string) { this.anim = v; try { localStorage.setItem("rondo-anim", v); } catch { /* gesperrt */ } this.ping(); }
-  /** Stil samt Glaswerten. „Wie das Dashboard“ nimmt Farben, Rundung und Unschärfe aus dem Design der Ansicht. */
-  get look(): { style: string; alpha: number; blur: number } {
-    const a = this.all;
-    return { style: a.style === "auto" ? "theme" : a.style, alpha: (100 - a.transparency) / 100, blur: a.blur };
+  /** Stil samt Glaswerten. „Wie das Dashboard“ folgt dem Stil-Umschalter der Ansicht, ohne ihn dem Design. */
+  get look(): { style: string; alpha: number; blur: number; light?: boolean } {
+    const a = this.all, own = { style: a.style, alpha: (100 - a.transparency) / 100, blur: a.blur };
+    if (a.style !== "auto") return own; const d = HA_DESIGN.now(), M: Obj = { none: "theme", dark: "standard", light: "light", oled: "oled", mirror: "mirror", frosted: "glass", frosted_light: "glass", liquid: "liquid", glow: "glow" };
+    return { style: M[d.style], alpha: d.alpha, blur: d.blur, light: HA_DESIGN.glass(d.style) ? d.style === "frosted_light" : undefined };
   }
 }
 export const settings: Settings = ((globalThis as any).__rondoSettings ??= new Settings());
@@ -72,26 +74,20 @@ export function brightBg(el: Element): boolean | undefined {
 }
 
 /** Dunkle Schrift heißt helles Design. Eine Ansicht darf ein anderes Design haben als Home Assistant selbst. */
-const inks = new WeakMap<Element, { t: number; v: boolean }>();
+let inks = new WeakMap<Element, { t: number; v: boolean }>();
 function inkDark(el: Element, or: boolean): boolean {
   const c = inks.get(el); if (c && Date.now() - c.t < 4000) return c.v; if (!el.isConnected) return c?.v ?? or;
   const x = getComputedStyle(el).getPropertyValue("--primary-text-color").trim(), m = /^#([0-9a-f]{3,8})$/i.exec(x)?.[1], r = /rgba?\((\d+)[, ]+(\d+)[, ]+(\d+)/.exec(x), l = m ? (m.length < 6 ? [0, 1, 2].map((i) => parseInt(m[i] + m[i], 16)) : [0, 2, 4].map((i) => parseInt(m.slice(i, i + 2), 16))) : r ? [+r[1], +r[2], +r[3]] : undefined, v = l ? lum(l[0], l[1], l[2]) < 0.5 : or;
   inks.set(el, { t: Date.now(), v }); return v;
 }
-/** Schwarzer Hintergrund und schwarze Kacheln: ein OLED-Design. Ein Hintergrundbild spricht dagegen. */
-const blacks = new WeakMap<Element, { t: number; v: boolean }>();
-export function rgba(x: string): number[] | undefined { x = x.trim(); if (x === "black") return [0, 0, 0, 1]; if (x === "transparent") return [0, 0, 0, 0]; const m = /^#([0-9a-f]{3,8})$/i.exec(x)?.[1]; if (m) { const w = m.length < 6 ? [...m].map((c) => parseInt(c + c, 16)) : m.match(/../g)!.map((c) => parseInt(c, 16)); return [w[0], w[1], w[2], w[3] === undefined ? 1 : w[3] / 255]; } const r = /^rgba?\((\d+)[, ]+(\d+)[, ]+(\d+)(?:[,/ ]+([\d.]+)(%?))?\)$/.exec(x); return r ? [+r[1], +r[2], +r[3], r[4] === undefined ? 1 : +r[4] / (r[5] ? 100 : 1)] : undefined; }
-function black(el: Element): boolean {
-  const c = blacks.get(el); if (c && Date.now() - c.t < 4000) return c.v; if (!el.isConnected) return c?.v ?? false;
-  const cs = getComputedStyle(el), g = (...k: string[]) => { for (const x of k) { const v = cs.getPropertyValue(x).trim(); if (v) return rgba(v); } return undefined; }, bg = g("--primary-background-color"), card = g("--bubble-button-main-background-color", "--bubble-main-background-color", "--ha-card-background", "--card-background-color"), pic = /url\(|gradient\(/.test(cs.getPropertyValue("--view-background") + cs.getPropertyValue("--lovelace-background"));
-  const v = !!bg && !!card && !pic && lum(bg[0], bg[1], bg[2]) < 0.012 && lum(card[0], card[1], card[2]) * card[3] < 0.03; blacks.set(el, { t: Date.now(), v }); return v;
-}
 /** Farbwelt an ein Element schreiben: Stil, Ecken, Animation, Glaswerte. */
 export function applyLook(el: HTMLElement, h: Hass) {
-  const s = settings.all, l = settings.look, dark = h.themes?.darkMode !== false, bright = l.style === "glass" ? (s.glass === "auto" ? brightBg(el) ?? !dark : s.glass === "light") : false;
-  const ink = l.style === "theme" && inkDark(el, !dark), mirror = l.style === "oled" || (l.style === "theme" && !ink && black(el)); el.toggleAttribute("frost", !mirror);
-  el.setAttribute("look", l.style === "glass" ? (bright ? "glass-light" : "glass") : l.style === "theme" ? (ink ? "theme light" : mirror ? "theme mirror" : "theme") : l.style === "oled" ? "oled mirror" : dark ? "standard" : "light");
+  const s = settings.all, l = settings.look, dark = h.themes?.darkMode !== false, G = ["glass", "liquid", "glow"].includes(l.style), bright = G ? l.light ?? (s.glass === "auto" ? brightBg(el) ?? !dark : s.glass === "light") : false;
+  const black = l.style === "oled" || l.style === "mirror", ink = l.style === "theme" && inkDark(el, !dark), g = bright ? "glass-light" : "glass"; el.toggleAttribute("frost", !black);
+  el.setAttribute("look", G ? (l.style === "glass" ? g : `${g} ${l.style}`) : l.style === "theme" ? (ink ? "theme light" : "theme") : l.style === "mirror" ? "oled mirror" : l.style === "light" ? "light" : l.style === "oled" ? "oled" : l.style === "standard" && s.style === "auto" ? "standard" : dark ? "standard" : "light");
   el.setAttribute("corners", s.corners); el.setAttribute("anim", settings.anim);
   // Auf Glas bleibt immer so viel Fläche stehen, dass Text lesbar ist
-  el.style.setProperty("--a", String(Math.min(0.95, Math.max(bright ? 0.5 : 0.38, l.alpha)))); el.style.setProperty("--blur", l.blur + "px");
+  el.style.setProperty("--a", String(Math.min(0.95, Math.max(bright ? 0.5 : 0.3, l.alpha)))); el.style.setProperty("--blur", (l.style === "liquid" ? Math.max(2, Math.round(l.blur / 5)) : l.blur) + "px");
 }
+// Der Umschalter wirkt sofort, auch in der Vorschau
+globalThis.addEventListener?.("ha-design", () => { inks = new WeakMap(); settings.ping(); });

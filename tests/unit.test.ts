@@ -188,7 +188,7 @@ test("Diagramm: runde Achsen, Ablesen zwischen Punkten, Verdichten", () => {
   const p = points("climate.a", [{ s: "heat", a: { current_temperature: 20 }, lu: 100 }, { s: "unavailable", a: {}, lu: 150 }, { s: "heat", a: { current_temperature: 21 }, lu: 200 }], 120e3, 300e3); assert.deepEqual(p, [[120e3, 20], [200e3, 21], [300e3, 21]]);
   assert.ok(thin(Array.from({ length: 900 }, (_, i) => [i, i] as [number, number]), 100).length <= 100); const A = axis(24, "de", +new Date(2026, 0, 2, 15)); assert.deepEqual(A.xs.map((x) => x[1]), ["18", "0", "6", "12"]);
 });
-import * as K from "../src/cal.ts"; import { rgba } from "../src/settings.ts";
+import * as K from "../src/cal.ts";
 test("Kalender: Kalenderwochen, Tage und nächster Termin", () => {
   for (const [y, m, d, w] of [[2026, 12, 26, 52], [2026, 12, 28, 53], [2027, 1, 3, 53], [2027, 1, 4, 1], [2024, 12, 30, 1], [2021, 1, 1, 53]]) assert.equal(K.week(new Date(y, m - 1, d)), w, `${y}-${m}-${d}`);
   assert.equal(K.dkey(K.weekStart(new Date(2026, 11, 26), 1)), "2026-12-21"); assert.equal(K.dkey(K.weekStart(new Date(2026, 11, 27), 0)), "2026-12-27");
@@ -201,4 +201,10 @@ test("Neuer Termin: Tag und Uhrzeit aus dem Titel", () => {
   assert.deepEqual(q("Morgen 18 Uhr Kino mit Kim"), ["Kino mit Kim", "2026-12-27", "18:00"]); assert.deepEqual(q("Zahnarzt Mittwoch um 10:15"), ["Zahnarzt", "2026-12-30", "10:15"]); assert.deepEqual(q("Feier am 2.1. 20 Uhr"), ["Feier", "2027-01-02", "20:00"]);
   assert.deepEqual(q("Guten Morgen Yoga"), ["Guten Morgen Yoga", undefined, undefined]); assert.deepEqual(q("Raum 12 streichen"), ["Raum 12 streichen", undefined, undefined]); assert.deepEqual(q("Tomorrow 9:30 dentist"), ["dentist", "2026-12-27", "09:30"]);
 });
-test("Farben von Designs lesen", () => { assert.deepEqual(rgba("#000"), [0, 0, 0, 1]); assert.deepEqual(rgba("rgba(10, 20, 30, 0.5)"), [10, 20, 30, 0.5]); assert.deepEqual(rgba("#11223380"), [17, 34, 51, 128 / 255]); assert.equal(rgba("var(--x)"), undefined); });
+import { settings as SET } from "../src/settings.ts"; import { HA_DESIGN as HD } from "../src/design.js";
+test("Designs: der Umschalter gilt, eine eigene Wahl in Rondo hat Vorrang", () => {
+  const dash = ((globalThis as any).location?.pathname ?? "").split("/")[1] || "lovelace", got = (s: string) => { HD.set(dash, { style: s, alpha: 0.4, blur: 20 }); return SET.look.style; };
+  assert.deepEqual(["none", "dark", "light", "oled", "mirror", "frosted", "frosted_light", "liquid", "glow", "quatsch"].map(got), ["theme", "standard", "light", "oled", "mirror", "glass", "glass", "liquid", "glow", "theme"]);
+  SET.data.user = { style: "mirror" }; assert.equal(got("light"), "mirror"); SET.data.user = {}; HD.set(dash, null); assert.equal(SET.look.style, "theme");
+  for (const s of HD.LIST.slice(1)) { const v = HD.vars({ style: s }); assert.ok(v["--primary-text-color"] && v["--bubble-main-background-color"], s); } assert.deepEqual(HD.vars({ style: "none" }), {});
+});

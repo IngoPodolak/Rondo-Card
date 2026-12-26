@@ -26,6 +26,9 @@ export const looks = css`
   :host([frost]){--gl:rgba(255,255,255,.15);--gh:color-mix(in srgb,var(--ink) 8%,transparent);--gm:color-mix(in srgb,var(--ink) 1.5%,transparent);--rim:inset 0 1px 0 var(--gl),inset 0 0 0 1px color-mix(in srgb,var(--ink) 7%,transparent);--sheen:linear-gradient(160deg,var(--gh),var(--gm) 55%,color-mix(in srgb,var(--ink) 4%,transparent))}
   :host([frost][look~=light]),:host([frost][look~=glass-light]){--gl:rgba(255,255,255,.95);--gh:rgba(255,255,255,.6);--gm:transparent;--rim:inset 0 1px 0 var(--gl),inset 0 0 0 1px rgba(20,30,50,.05),0 1px 5px rgba(30,40,60,.07)}
   :host([frost]) .t,:host([frost]) .mini{background:radial-gradient(150px 90px at 24px 24px,color-mix(in srgb,var(--c,transparent) 26%,transparent),transparent),radial-gradient(60% 70% at 100% 100%,color-mix(in srgb,var(--c,transparent) 14%,transparent),transparent),var(--sheen),var(--card);box-shadow:var(--rim)}
+  /* Flüssiges Glas und Fensterschein */
+  :host([look~=liquid]) .t,:host([look~=liquid]) .mini{box-shadow:inset 0 1px 2px rgba(255,255,255,.42),inset 0 2px 4px rgba(0,0,0,.1),0 2px 4px rgba(0,0,0,.45)}
+  :host([look~=glow]) .t{background:radial-gradient(600px 220px at 0 0,color-mix(in srgb,var(--c,#fff) 34%,transparent),transparent 65%),linear-gradient(135deg,color-mix(in srgb,var(--c,#fff) 16%,transparent),color-mix(in srgb,var(--c,#fff) 8%,transparent)),var(--card);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c,#fff) 30%,transparent),0 0 16px color-mix(in srgb,var(--c,#fff) 16%,transparent)}
   /* Spiegel: für OLED und schwarze Designs. Nur Schrift, Linien und Farbe, keine Flächen. */
   :host([look~=mirror]){--card:#000;--edge:#1d1e22;--btn:#101114;--trk:#0d0e10;--ring:color-mix(in srgb,var(--ink) 21%,transparent)}
   :host([look~=mirror]) .sym,:host([look~=mirror]) .xs{background:none}:host([look~=mirror]) .tx b{font-weight:480}
