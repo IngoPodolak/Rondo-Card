@@ -1,5 +1,6 @@
 // Fenster für Räume und einzelne Geräte. Es besteht aus denselben Kacheln wie das Dashboard, eine zweite Bauart gibt es nicht.
 import { LitElement, html, css, nothing } from "lit";
+import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import { expand, merged, type Obj } from "./config.ts";
 import { Foreign } from "./foreign.ts";
 import * as P from "./plan.ts";
@@ -36,13 +37,21 @@ export function openWindow(host: HTMLElement, c: Obj, h: Hass, gone?: () => void
   if (c.kind !== "window" && [...open].some((w) => w.stack[0]?.kind !== "window")) return;
   const d = document.createElement("dialog"), w = document.createElement("rondo-window") as RondoWindow;
   w.hass = h; w.stack = [c]; open.add(w); d.append(w);
+  // Das Fenster steht über der Spalte des Dashboards und ist so breit wie sie, nicht über der Seitenleiste
+  const fit = () => {
+    const down = ["home-assistant-main", "ha-panel-lovelace", "hui-root", "hui-view"].reduce((e: any, x) => e?.shadowRoot?.querySelector(x), document.querySelector("home-assistant")), view = down?.firstElementChild ?? down;
+    const all: DOMRect[] = [...view?.shadowRoot?.querySelectorAll("hui-section") ?? []].map((e: any) => e.getBoundingClientRect()).filter((x) => x.width), one = all.length > 0 && all.every((x) => Math.abs(x.left - all[0].left) < 4), r = one ? all[0] : view?.getBoundingClientRect();
+    if (!r?.width || innerWidth < 600) { w.style.removeProperty("--wx"); w.style.removeProperty("--ww"); return; }
+    w.style.setProperty("--wx", `${Math.round(r.left + r.width / 2 - innerWidth / 2)}px`); w.style.setProperty("--ww", `${Math.round(one ? Math.max(480, Math.min(900, r.width)) : 640)}px`);
+  };
+  fit(); addEventListener("resize", fit);
   d.style.cssText = "border:0;padding:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;background:none;overflow:hidden";
   d.addEventListener("keydown", (e) => e.stopPropagation());
   d.addEventListener("cancel", (e) => { e.stopPropagation(); if (e.target !== d) return; e.preventDefault(); w.back(); });
   // Zurück-Taste am Handy schließt das Fenster, nicht das Dashboard
   const key = `r${Date.now()}${Math.random()}`; let popped = false; const pop = () => { if (history.state?.rondoWindow !== key && ![...open].some((x) => x !== w && x.key === history.state?.rondoWindow && x.key > key)) { popped = true; d.close(); } };
   w.key = key; history.pushState({ ...history.state, rondoWindow: key }, ""); addEventListener("popstate", pop);
-  d.addEventListener("close", (e) => { if (e.target !== d) return; e.stopPropagation(); removeEventListener("popstate", pop); open.delete(w); d.remove(); gone?.(); if (!popped && history.state?.rondoWindow === key) history.back(); });
+  d.addEventListener("close", (e) => { if (e.target !== d) return; e.stopPropagation(); removeEventListener("popstate", pop); removeEventListener("resize", fit); open.delete(w); d.remove(); gone?.(); if (!popped && history.state?.rondoWindow === key) history.back(); });
   const close = () => w.leave(() => d.close());
   w.addEventListener("done", close);
   (root instanceof ShadowRoot ? root : document.body).append(d); d.showModal();
@@ -50,8 +59,8 @@ export function openWindow(host: HTMLElement, c: Obj, h: Hass, gone?: () => void
 }
 
 export class RondoWindow extends LitElement {
-  static properties = { hass: { attribute: false }, stack: { state: true }, inline: { type: Boolean, reflect: true }, panel: { type: Boolean, reflect: true }, fixed: { type: Boolean }, _gone: { state: true }, _pt: { state: true } };
-  declare hass: Hass; declare stack: Obj[]; declare inline: boolean; declare panel: boolean; declare fixed: boolean; key = ""; declare _gone: boolean; declare _pt?: { x?: any };
+  static properties = { hass: { attribute: false }, stack: { state: true }, inline: { type: Boolean, reflect: true }, panel: { type: Boolean, reflect: true }, fixed: { type: Boolean }, _gone: { state: true }, _pt: { state: true }, _sure: { state: true } };
+  declare hass: Hass; declare stack: Obj[]; declare inline: boolean; declare panel: boolean; declare fixed: boolean; key = ""; declare _gone: boolean; declare _pt?: { x?: any }; declare _sure?: any; private st?: any;
   private fx = new Foreign(() => this.requestUpdate()); private sw?: { y: number; id: number; dy: number };
   constructor() { super(); this.stack = []; this._gone = false; }
   private on = () => this.requestUpdate();
@@ -85,10 +94,15 @@ export class RondoWindow extends LitElement {
   /** Home-Connect-Gerät kompakt. Antippen öffnet die große Ansicht im selben Fenster. */
   private hc(id: string, compact: boolean) {
     const h = this.hass, base = H.appliance(h, id) ? { device: h.entities[id].device_id, name: h.devices?.[h.entities[id].device_id]?.name_by_user ?? h.devices?.[h.entities[id].device_id]?.name } : { entity: id, name: H.label(h, id) };
-    const el = this.card({ type: "custom:" + HC, ...base, ...(compact ? { layout: "compact", navigation_path: "#" } : {}) });
+    const el = this.card({ type: "custom:" + HC, ...base, ...(compact ? { layout: "compact", navigation_path: "#" } : this.embeds ? { embedded: true } : {}) });
     if (compact && el !== nothing) el._navigate = () => this.push({ entity: id });
     return el;
   }
+  private get embeds() { return !!(customElements.get(HC) as any)?.embeds; }
+  /** Freies Fenster mit genau einer großen Home Connect Card: deren Kopfzeile ist die des Fensters. */
+  private solo(c: Obj): Obj | undefined { const l = (c.cards ?? []).filter((x: Obj) => x.type === "custom:" + HC && x.layout !== "compact"); return this.embeds && l.length === 1 ? { ...l[0], embedded: true } : undefined; }
+  /** Knöpfe aus der Kopfzeile der Home Connect Card. Ein Türschloss fragt immer erst nach. */
+  private press(el: any, a: Obj) { clearTimeout(this.st); if (a.act === "vlock" && this._sure !== a.act) { this._sure = a.act; this.st = setTimeout(() => (this._sure = undefined), 6000); return; } this._sure = undefined; el.headerAction(a.act); }
   private dev(id: string, area?: string) { return useHc(this.hass) && (H.appliance(this.hass, id) || ["humidifier", "vacuum", "lawn_mower"].includes(H.dom(id))) ? this.hc(id, true) : this.tile({ entity: id }, area); }
 
   // ---------- Raum ----------
@@ -134,17 +148,19 @@ export class RondoWindow extends LitElement {
   private up = () => { const s = this.sw, el = this.renderRoot.querySelector<HTMLElement>(".sheet")!; this.sw = undefined; if (!s) return; if (s.dy > 90) return this.close(); if (s.dy) el.animate?.([{ transform: el.style.transform }, { transform: "none" }], 180); el.style.transform = ""; };
   render() {
     const h = this.hass, top = this.stack.at(-1); if (!h || !top) return nothing; const c = merged(top), free = c.kind === "window", sp = c.kind === "plan" ? { i: P.KIND[c.plan as P.Kind].i, n: (this._pt ? this._pt.x : c.target) ? `${t(P.KIND[c.plan as P.Kind][c.plan === "heat" ? "plan" : "n"])} ${(this._pt ? this._pt.x : c.target).name}` : `${t(P.KIND[c.plan as P.Kind].n)}, ${t("alle Räume")}` } : c.kind === "tradewin" ? { i: TR[c.trade][1], n: t(TR[c.trade][0]) + (h.floors?.[c.floor] ? `, ${h.floors[c.floor].name}` : "") } : c.kind === "therm" ? { i: "mdi:thermostat", n: `${t("Raumthermostat")} ${h.areas?.[c.area]?.name ?? ""}` } : undefined;
-    const area = h.areas?.[c.area], id = c.entity, dev = id && H.appliance(h, id) ? h.devices?.[h.entities[id].device_id] : undefined, icon = sp?.i ?? expand("icon", c.icon).icon ?? (id ? iconOf(h, id) : free ? "mdi:window-maximize" : area?.icon ?? "mdi:home"), name = sp?.n ?? c.name ?? (H.dom(id) === "weather" ? t("Wetter") : H.dom(id) === "calendar" ? t("Kalender") : undefined) ?? (dev ? dev.name_by_user ?? dev.name : id ? H.label(h, id) : area?.name) ?? "Rondo", sub = id || free || sp ? "" : this.info(c), kd = id && P.kindOf(id), own = id && useHc(this.hass) && !isRoomTherm(h, id) && (HCD.includes(H.dom(id)) || H.appliance(h, id));
-    return html`<div class="veil" @click=${this.close}></div><div class="sheet ${id || c.kind === "therm" ? "one" : ""} ${sp && c.kind !== "therm" ? "wide" : ""}" role=${this.panel ? "region" : "dialog"} aria-label=${name}><header @pointerdown=${this.down} @pointermove=${this.mv} @pointerup=${this.up} @pointercancel=${this.up}><span class="grab"></span>
-        ${this.stack.length > 1 ? this.rb("mdi:arrow-left", t("Zurück"), () => this.back()) : own ? nothing : html`<span class="sym" style=${H.dom(id) === "weather" ? "--sc:var(--bl)" : H.dom(id) === "calendar" ? "--sc:var(--re)" : sp ? `--sc:${c.plan ? P.KIND[c.plan as P.Kind].c : TR[c.trade]?.[2] ?? "var(--or)"}` : ""}><ha-icon .icon=${icon}></ha-icon></span>`}<div class="tx">${own ? nothing : html`<h2>${name}</h2>`}${sub ? html`<span>${sub}</span>` : nothing}</div>
-        ${kd && !H.critical(h, id) ? this.clock(kd, c) : nothing}${id && H.dom(id) !== "calendar" ? this.rb("mdi:chart-line", t("Verlauf"), () => this.more(id, "history")) : nothing}${id && !isRoomTherm(h, id) ? this.rb("mdi:dots-horizontal", t("HA-Details"), () => this.more(id)) : nothing}${this.inline || (this.fixed && this.stack.length < 2) ? nothing : this.rb("mdi:close", t("Schließen"), this.close)}</header>
-      ${id ? this.single(c) : c.kind === "plan" ? html`<div class="b"><rondo-plan .hass=${h} .kind=${c.plan} .target=${c.target} @title=${(e: CustomEvent) => (this._pt = { x: e.detail })} @removed=${() => (this.stack.length > 1 ? this.back() : this.close())}></rondo-plan></div>` : c.kind === "tradewin" ? html`<div class="b"><rondo-trade big .hass=${h} .config=${{ kind: "trade", trade: c.trade, hide: c.hide, floor: c.floor }}></rondo-trade></div>` : c.kind === "therm" ? html`<div class="b"><rondo-therm-setup .hass=${h} .area=${c.area} @saved=${() => this.back()}></rondo-therm-setup></div>` : free ? html`<div class="b"><section>${(c.cards ?? []).length ? c.cards.map((x: Obj) => this.card(x)) : html`<p class="mut">${t("Dieses Fenster ist noch leer. Füge im Editor Karten hinzu.")}</p>`}</section></div>` : this.room(c)}</div>`;
+    const area = h.areas?.[c.area], id = c.entity, dev = id && H.appliance(h, id) ? h.devices?.[h.entities[id].device_id] : undefined, icon = sp?.i ?? expand("icon", c.icon).icon ?? (id ? iconOf(h, id) : free ? "mdi:window-maximize" : area?.icon ?? "mdi:home"), name = sp?.n ?? c.name ?? (H.dom(id) === "weather" ? t("Wetter") : H.dom(id) === "calendar" ? t("Kalender") : undefined) ?? (dev ? dev.name_by_user ?? dev.name : id ? H.label(h, id) : area?.name) ?? "Rondo", sub = id || free || sp ? "" : this.info(c), kd = id && P.kindOf(id), own0 = id && useHc(this.hass) && !isRoomTherm(h, id) && (HCD.includes(H.dom(id)) || H.appliance(h, id));
+    const one = free ? this.solo(c) : undefined, el: any = one ? this.card(one) : own0 && this.embeds ? this.hc(id, false) : undefined, hd = el && el !== nothing ? el.headerInfo : undefined, own = own0 && !hd && !this.embeds, ask = hd?.actions.find((x: Obj) => x.act === this._sure);
+    return html`<div class="veil" @click=${this.close}></div><div class="sheet ${hd ? "hc" : ""} ${id || c.kind === "therm" ? "one" : ""} ${sp && c.kind !== "therm" ? "wide" : ""}" @hc-header=${(e: Event) => { e.stopPropagation(); this.requestUpdate(); }} role=${this.panel ? "region" : "dialog"} aria-label=${name}><header @pointerdown=${this.down} @pointermove=${this.mv} @pointerup=${this.up} @pointercancel=${this.up}><span class="grab"></span>
+        ${this.stack.length > 1 ? this.rb("mdi:arrow-left", t("Zurück"), () => this.back()) : own ? nothing : hd?.icon && !c.icon ? html`<span class="sym" style=${hd.off ? "--sc:var(--mut)" : ""}>${unsafeHTML(hd.icon)}</span>` : html`<span class="sym" style=${H.dom(id) === "weather" ? "--sc:var(--bl)" : H.dom(id) === "calendar" ? "--sc:var(--re)" : sp ? `--sc:${c.plan ? P.KIND[c.plan as P.Kind].c : TR[c.trade]?.[2] ?? "var(--or)"}` : ""}><ha-icon .icon=${icon}></ha-icon></span>`}<div class="tx">${own ? nothing : html`<h2>${ask ? `${ask.label}?` : hd && !c.name ? hd.name : name}</h2>`}${ask ? html`<span>${t("Zum Bestätigen noch einmal drücken")}</span>` : sub || hd?.state ? html`<span>${sub || hd.state}</span>` : nothing}</div>
+        ${hd ? hd.actions.map((a: Obj) => html`<button class="rb ${a.on ? "pl" : ""}" style="--k:${a.act === "vlock" ? "var(--gr)" : "var(--or)"}" aria-label=${a.label} title=${a.label} ?disabled=${a.disabled} @click=${() => this.press(el, a)}>${unsafeHTML(this._sure === a.act ? "✓" : a.icon)}</button>`) : nothing}
+        ${kd && !H.critical(h, id) ? this.clock(kd, c) : nothing}${id && !hd && H.dom(id) !== "calendar" ? this.rb("mdi:chart-line", t("Verlauf"), () => this.more(id, "history")) : nothing}${id && !isRoomTherm(h, id) ? this.rb("mdi:dots-horizontal", t("HA-Details"), () => this.more(id)) : nothing}${this.inline || (this.fixed && this.stack.length < 2) ? nothing : this.rb("mdi:close", t("Schließen"), this.close)}</header>
+      ${id ? this.single(c) : c.kind === "plan" ? html`<div class="b"><rondo-plan .hass=${h} .kind=${c.plan} .target=${c.target} @title=${(e: CustomEvent) => (this._pt = { x: e.detail })} @removed=${() => (this.stack.length > 1 ? this.back() : this.close())}></rondo-plan></div>` : c.kind === "tradewin" ? html`<div class="b"><rondo-trade big .hass=${h} .config=${{ kind: "trade", trade: c.trade, hide: c.hide, floor: c.floor }}></rondo-trade></div>` : c.kind === "therm" ? html`<div class="b"><rondo-therm-setup .hass=${h} .area=${c.area} @saved=${() => this.back()}></rondo-therm-setup></div>` : free ? html`<div class="b"><section>${(c.cards ?? []).length ? c.cards.map((x: Obj) => this.card(one && x.type === one.type && x.layout !== "compact" ? one : x)) : html`<p class="mut">${t("Dieses Fenster ist noch leer. Füge im Editor Karten hinzu.")}</p>`}</section></div>` : this.room(c)}</div>`;
   }
   static styles = [colors, looks, css`
     :host{display:block;height:100%;font-size:14px;--mdc-icon-size:21px;--sheet:#0b0c0e;position:relative;-webkit-user-select:none;user-select:none}:host([look~=oled]){--sheet:#000}:host([look~=theme]){--sheet:linear-gradient(var(--bubble-pop-up-background-color,var(--ha-dialog-surface-background,var(--ha-card-background,transparent))) 0 0),linear-gradient(var(--primary-background-color,#111) 0 0);--edge:color-mix(in srgb,var(--ink) 9%,transparent)}:host([look~=light]){--sheet:#f1f3f6}:host([look~=glass]){--sheet:rgba(14,16,22,.74)}:host([look~=glass-light]){--sheet:rgba(240,245,250,.84)}
     ha-icon{display:grid;place-items:center;width:var(--mdc-icon-size);height:var(--mdc-icon-size);flex:none;pointer-events:none}h2,h3,p{margin:0}.mut{color:var(--mut)}
     .veil{position:absolute;inset:0;background:rgba(0,0,0,.55);animation:fade .25s}@keyframes fade{from{opacity:0}}
-    .sheet{position:absolute;left:0;right:0;bottom:0;margin:0 auto;width:100%;max-width:460px;max-height:92dvh;display:flex;flex-direction:column;background:var(--sheet);border-radius:min(34px,calc(var(--r) + 6px)) min(34px,calc(var(--r) + 6px)) 0 0;box-shadow:inset 0 0 0 1px var(--edge),0 20px 60px rgba(0,0,0,.5);animation:rise .32s cubic-bezier(.2,.85,.2,1);overflow:hidden;container-type:inline-size}@keyframes rise{from{transform:translateY(70px);opacity:0}}
+    .sheet{position:absolute;left:0;right:0;bottom:0;margin:0 auto;width:100%;max-width:var(--ww,600px);translate:var(--wx,0);max-height:92dvh;display:flex;flex-direction:column;background:var(--sheet);border-radius:min(34px,calc(var(--r) + 6px)) min(34px,calc(var(--r) + 6px)) 0 0;box-shadow:inset 0 0 0 1px var(--edge),0 20px 60px rgba(0,0,0,.5);animation:rise .32s cubic-bezier(.2,.85,.2,1);overflow:hidden;container-type:inline-size}@keyframes rise{from{transform:translateY(70px);opacity:0}}
     :host([look^=glass]) .sheet{-webkit-backdrop-filter:blur(34px) saturate(1.4);backdrop-filter:blur(34px) saturate(1.4)}
     /* Frosted: das Fenster ist dieselbe matte Scheibe wie die Kacheln und scheint durch */
     :host([look~=liquid]){--sheet:linear-gradient(135deg,rgba(255,255,255,.1),transparent 45%),rgba(16,18,24,.55)}:host([look~=liquid]) .sheet{box-shadow:var(--lq-rim)}
@@ -157,8 +173,8 @@ export class RondoWindow extends LitElement {
     .sep{display:flex;align-items:center;gap:9px;padding:4px 4px 0;--mdc-icon-size:19px}.sep h3{font-size:15px;font-weight:620}.sep i{flex:1;height:1.5px;background:var(--line)}.sep span{font-size:13px;color:var(--mut)}.sep .rb{width:36px;height:36px}.rb.pl{background:var(--k);color:#0a0b0d}
     .chips{display:flex;gap:7px;flex-wrap:wrap}.chip{height:38px;border-radius:min(19px,var(--r));padding:0 14px;box-shadow:inset 0 0 0 1.5px var(--line);font-size:13.5px;font-weight:560;display:inline-flex;gap:7px;align-items:center;--mdc-icon-size:17px}.chip:active{background:var(--btn)}.chip:disabled{opacity:.45;cursor:default}
     .gone{color:var(--mut);display:flex;gap:6px;align-items:center;justify-content:center;min-height:40px;font-size:13px}
-    @media(min-width:760px){.veil+.sheet{bottom:auto;top:50%;transform:translateY(-50%);border-radius:min(34px,calc(var(--r) + 6px));animation:fade .25s}.grab{display:none}header{touch-action:auto}.sheet:has(.cols){max-width:900px}.cols{columns:2;column-gap:18px}.cols section{break-inside:avoid}.sheet.one{max-width:520px}.sheet.wide{max-width:820px;min-height:min(72vh,600px)}}
-    :host([inline]){height:auto}:host([inline]) .veil{display:none}:host([inline]) .sheet{position:static;transform:none!important;max-height:none;max-width:none;animation:none;border-radius:var(--r);box-shadow:inset 0 0 0 1px var(--edge)}:host([inline]) .cols{columns:1}:host([inline]) .grab{display:none}
-    :host([panel]) .veil,:host([panel]) .grab{display:none}:host([panel]) .veil+.sheet{position:static;transform:none;max-width:none;height:100%;max-height:none;border-radius:min(34px,calc(var(--r) + 6px));box-shadow:inset 0 0 0 1px var(--edge);animation:none}:host([panel][look~=standard]){--sheet:#121316}:host([panel]) header{touch-action:auto}:host([panel]) .cols{columns:1}
+    @media(min-width:760px){.veil+.sheet{bottom:auto;top:50%;transform:translateY(-50%);border-radius:min(34px,calc(var(--r) + 6px));animation:fade .25s}.grab{display:none}header{touch-action:auto}.sheet:has(.cols){max-width:max(var(--ww,0px),900px)}.cols{columns:2;column-gap:18px}.cols section{break-inside:avoid}.sheet.wide{max-width:max(var(--ww,0px),820px);min-height:min(72vh,600px)}}
+    :host([inline]){height:auto}:host([inline]) .veil{display:none}:host([inline]) .sheet{position:static;translate:none;transform:none!important;max-height:none;max-width:none;animation:none;border-radius:var(--r);box-shadow:inset 0 0 0 1px var(--edge)}:host([inline]) .cols{columns:1}:host([inline]) .grab{display:none}
+    :host([panel]) .veil,:host([panel]) .grab{display:none}:host([panel]) .veil+.sheet{position:static;translate:none;transform:none;max-width:none;height:100%;max-height:none;border-radius:min(34px,calc(var(--r) + 6px));box-shadow:inset 0 0 0 1px var(--edge);animation:none}:host([panel][look~=standard]){--sheet:#121316}:host([panel]) header{touch-action:auto}:host([panel]) .cols{columns:1}
     @container (min-width:720px){:host([panel]) .cols{columns:2;column-gap:18px}}`];
 }

@@ -5,7 +5,7 @@ import { HA_DESIGN } from "./design.js";
 export const BASE: Obj = {
   symg_tap: "toggle", symg_hold: "popup", symr_tap: "popup", symr_hold: "toggle", btn_tap: "toggle", btn_hold: "mode", tile_tap: "grow", tile_hold: "popup",
   press: 500, reset: 10, light_tile: "two", light_room: "one", light_color: true, cover: "closed", angle: "deg", angle0: 90, angle100: 0,
-  style: "auto", glass: "auto", corners: "round", hc_card: true, lock: 120, ask_outlet: true, room_line: "climate",
+  style: "auto", glass: "auto", corners: "round", hc_card: true, lock: 120, ask_outlet: true, room_line: "climate", room_buttons: ["temperature", "cover", "motion", "light"], room_gap: "keep", room_fill: "light",
 };
 const OLD = { standard: "dark", glass: "frosted" };
 export type Scope = "user" | "system";

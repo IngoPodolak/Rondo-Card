@@ -2,7 +2,7 @@ import { LitElement, html, css, svg, nothing, type TemplateResult } from "lit";
 import { expand, isList, KINDS, live, merged, tidy, validate, type Obj, type Sel } from "./config.ts";
 import * as H from "./ha.ts";
 import type { Fn, Hass } from "./ha.ts";
-import { LOCK, effective, target, tracked, primary, iconOf, hvacColor, hvacIcon, type Eff, type Target } from "./auto.ts";
+import { slotsOf, LOCK, effective, target, tracked, primary, iconOf, hvacColor, hvacIcon, type Eff, type Target } from "./auto.ts";
 import { applyLook, settings } from "./settings.ts";
 import { num, setLang, t } from "./i18n.ts";
 import { colors, looks, named } from "./style.ts";
@@ -305,6 +305,8 @@ export class RondoCard extends LitElement {
     if (!c.entity && !this.g && H.guarded(h, r)) out.push(`${t("Melder gesperrt")} ${this.until()}`.trim());
     const pw = c.entity && !c.values && H.dom(c.entity) !== "sensor" && H.powerOf(h, c.entity); if (pw) out.push(this.state(pw));
     for (const id of c.values || []) if (h.states[id]) out.push(this.state(id));
+    if (!c.entity && f?.id === "pos" && !this._m && !this.g?.fn && out.length) out[0] = `${t(H.attr(h, f.ids[0]).device_class === "blind" ? "Jalousie" : "Rollladen")} ${out[0]}`;
+    if (!c.entity && !out.length) out.push(t("Keine Geräte"));
     const s = out.join(", "); return s && s[0].toUpperCase() + s.slice(1);
   }
   /** Schloss oder Tor des Raums, zum Beispiel „verriegelt“. */
@@ -457,7 +459,9 @@ export class RondoCard extends LitElement {
     this.fns = [];
     if (this.bare) { this.seen = true; return html`<div class="bare" style="--c:var(--bl)" @pointerdown=${this.down} @click=${this.onClick} @keydown=${this.keyd} @contextmenu=${this.noMenu}>${this.e.footer.map((b) => { const x = this.foot(b); return x === nothing ? nothing : html`<div class="fi">${x}</div>`; })}</div>`; }
     const area = h.areas?.[c.area], ic = expand("icon", c.icon), size = c.size ?? "row", f = size === "row" || size === "large" || this._m ? this.active() : this.e.fn;
-    const st = c.entity && h.states[c.entity], idle = f ? (f.id === "pos" || f.id === "tilt" ? f.ids.every((id) => H.coverPos(h, id) >= 100) : this.rest(f)) : !(st && H.isOn(h, c.entity) && !["sensor", "button", "scene", "person"].includes(H.dom(c.entity)));
+    // Vorlage für Räume: Jede Raumkachel ist gleich aufgebaut. Farbe bekommt sie nur vom Licht, alles andere zeigen seine Knöpfe.
+    const calm = !c.entity && !c.slider && !this._m && !this.g?.fn && settings.all.room_fill !== "all" && !!f && !this.e.r.lights.length;
+    const st = c.entity && h.states[c.entity], idle = calm || (f ? (f.id === "pos" || f.id === "tilt" ? f.ids.every((id) => H.coverPos(h, id) >= 100) : this.rest(f)) : !(st && H.isOn(h, c.entity) && !["sensor", "button", "scene", "person"].includes(H.dom(c.entity))));
     const col = named(ic.color) ?? (idle ? "var(--mut)" : f ? this.color(f) : H.dom(c.entity) === "lock" ? "var(--re)" : "var(--bl)"), icon = ic.icon ?? (H.dom(c.entity) === "lock" && H.isOn(h, c.entity) ? "mdi:lock-open-variant" : c.entity ? iconOf(h, c.entity) : area?.icon ?? "mdi:home");
     const name = c.name ?? (c.entity ? (this.room ? this.shortName(c.entity) : H.label(h, c.entity)) : area?.name ?? c.area), bs = H.badges(h, c, this.e.r, { window: t("Fenster offen"), motion: t("Bewegung erkannt"), locked: `${t("Melder gesperrt")} ${this.until()}`.trim() }).slice(0, 2), grad = f && (f.id === "white" || f.id === "hue") && size !== "half";
     const spin = c.entity && H.dom(c.entity) === "fan" && H.isOn(h, c.entity) && settings.anim === "full";
@@ -469,12 +473,18 @@ export class RondoCard extends LitElement {
     if (open) this.seen = true;
     const heat = f?.id === "temp", line = this.line(f), i = f && !heat && size !== "half" ? this.fns.push(f) - 1 : -1;
     return html`<div class="t ${!this.edit && !this.room && isBeside(c) ? "cur" : ""} ${open ? "open" : ""} ${grad ? "ongrad" : ""}" style="--c:${col}" @pointerdown=${ev.p} @click=${ev.c} @keydown=${ev.k} @contextmenu=${this.noMenu}>
-      <div class="r ${f && i >= 0 ? "can" : ""}">${f && (i >= 0 || (heat && size !== "half")) ? html`<div class="bgs ${H.dom(f.ids[0] ?? "") === "light" ? "lit" : ""} ${this.cls("slider")}" data-part="slider">${this.fill(f)}</div>` : nothing}
+      <div class="r ${f && i >= 0 ? "can" : ""}">${f && (i >= 0 || (heat && size !== "half")) ? html`<div class="bgs ${H.dom(f.ids[0] ?? "") === "light" ? "lit" : ""} ${this.cls("slider")}" data-part="slider">${calm ? nothing : this.fill(f)}</div>` : nothing}
         ${sym}<button class="tx ${this._tight ? "tight" : ""} ${this.cls("name")}" data-z="tile" data-part="name" aria-expanded=${size === "row" && this.e.footer.length ? open : nothing}><b>${name}</b>${line ? html`<span>${line}</span>` : nothing}</button>
         ${i >= 0 ? html`<div class="a11y" data-fs=${i} role="slider" tabindex=${this.edit ? -1 : 0} aria-label="${name}: ${t(LABEL[f!.id])}" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${Math.round(this.pct(f!))} aria-valuetext=${this.text(f!)}></div>` : nothing}
-        ${size !== "half" && this.e.buttons.length ? html`<div class="kn">${heat && this._m && !c.entity ? this.stepper(f!) : this.e.buttons.map((b, j) => this.button(b, j))}</div>` : nothing}
+        ${size !== "half" && (this.e.buttons.length || this.gaps) ? html`<div class="kn">${heat && this._m && !c.entity ? this.stepper(f!) : this.slots()}</div>` : nothing}
         ${this._ask && !this._ask.at ? this.askBox() : nothing}</div>
       ${size === "row" || size === "large" || this.edit ? html`<div class="more" ?inert=${!open}><div><div class="in">${this.seen ? this.e.footer.map((b, j) => { const x = this.foot(b); return x === nothing && !this.edit ? nothing : html`<div class="fi ${this.cls("footer", j)}" data-part="footer" data-i=${j}>${x === nothing ? html`<div class="s flat"><span>${target(h, c, this.e.r, this.e.o, expand("footer", b).entity ?? "").name}</span></div>` : x}</div>`; }) : nothing}</div></div></div>` : nothing}</div>`;
+  }
+  /** Räume ohne eigene Knopfwahl halten fehlende Knöpfe frei, damit gleiche Knöpfe in allen Räumen untereinander stehen. */
+  private get gaps() { const c = this._c!, s = settings.all; return !c.entity && !c.kind && !c.buttons && s.room_gap === "keep" && s.light_room !== "two"; }
+  private slots() {
+    const B = this.e.buttons; if (!this.gaps) return B.map((b, j) => this.button(b, j));
+    return slotsOf(settings.all).map((w) => { const j = B.indexOf(w); return j < 0 ? html`<span class="b no" aria-hidden="true"></span>` : this.button(B[j], j); });
   }
   private noMenu = (e: Event) => e.preventDefault();
   static styles = [colors, looks, menuCss, shadeCss, css`
@@ -497,7 +507,7 @@ export class RondoCard extends LitElement {
     .tx.tight b{-webkit-mask:none;mask:none;white-space:normal;max-height:2.3em;line-height:1.12;font-size:12.5px;overflow-wrap:anywhere;hyphens:auto}.tx.tight span{font-size:11px;line-height:1.25}
     .ongrad .r .tx b,.ongrad .r .tx span{color:#15161a}.ongrad .r>.sym{background:rgba(0,0,0,.2);color:#15161a}.ongrad .kn .b:not(.on){background:rgba(18,19,23,.84);color:#fff}
     .a11y{position:absolute!important;inset:3px;border-radius:var(--r);pointer-events:none}
-    .kn{display:flex;gap:6px;flex:none}
+    .kn{display:flex;gap:6px;flex:none}.b.no{background:none!important;box-shadow:none!important;pointer-events:none}@container (max-width:330px){.b.no{display:none}}
     .b{height:var(--k36);min-width:var(--k36);border-radius:min(18px,var(--r));background:var(--btn);display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:0 6px;font-weight:600;font-size:12px;flex:none;white-space:nowrap;transition:background .25s,color .25s,transform .12s,opacity .2s;--mdc-icon-size:20px}
     .b.on{background:var(--k);color:#0a0b0d}.b.free{color:var(--k)}:host([look~=light]) .b.free{color:color-mix(in srgb,var(--k) 58%,#000)}.gone{color:var(--mut);opacity:.6}.press,.b:active{transform:scale(.93)}.tx.press{transform:none}
     .dim{opacity:.26}:host([part]){container-type:normal}.t.cur::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 2px var(--bl);pointer-events:none}.lab .lk{color:var(--re)}:host([look~=glass]) .lab .lk{color:#ffc2bc}:host([look~=light]) .lab .lk,:host([look~=glass-light]) .lab .lk{color:#a3231a}

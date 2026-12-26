@@ -208,3 +208,14 @@ test("Designs: die gemeinsame Wahl gilt, die Vorgabe für alle nur ohne eigene W
   SET.data.system = { style: "mirror" }; SET.ping(); assert.equal(got("light"), "light"); HD.set(dash, null); assert.equal(SET.look.style, "mirror"); SET.data.system = {}; SET.ping(); assert.equal(SET.look.style, "theme");
   for (const s of HD.LIST.slice(1)) { const v = HD.vars({ style: s }); assert.ok(v["--primary-text-color"] && v["--bubble-main-background-color"], s); } assert.deepEqual(HD.vars({ style: "none" }), {});
 });
+import { hourly, parse, toCent } from "../src/prices.ts"; import { range } from "../src/power.ts";
+test("Preise verschiedener Anbieter ergeben dieselbe Reihe", () => {
+  const d = (h: number) => new Date(2026, 0, 5, h).toISOString(), a = parse([{ start_time: d(1), price: 0.3 }, { start_time: d(0), price: 0.2 }]), b = parse([{ startsAt: d(0), total: 0.2 }, { startsAt: d(1), total: 0.3 }]);
+  assert.deepEqual(a, b); assert.deepEqual(toCent(a).map((x) => Math.round(x[1])), [20, 30]); assert.deepEqual(toCent([[0, 28]]), [[0, 28]]); assert.deepEqual(parse([null, "x", { price: 1 }]), []);
+});
+test("Viertelstunden werden zu Stundenmitteln, Lücken bleiben Lücken", () => { const q = 9e5, H = 36e5; assert.deepEqual(hourly([[0, 10], [q, 20], [2 * q, 30], [3 * q, 40]], 0, 2), [25, undefined]); assert.deepEqual(hourly([[0, 10], [H, 20]], 0, 3), [10, 20, undefined]); });
+test("Zeitraum des Strombilds: Tage haben auch bei Zeitumstellung alle Stunden", () => { const now = +new Date(2026, 5, 10, 15, 30); assert.equal(range("today", now, now)[1], 24); assert.equal(range("tomorrow", now, now)[0], +new Date(2026, 5, 11)); assert.equal(range("now", now, now)[1], 13); });
+test("Raumvorlage bestimmt Auswahl und Reihenfolge der Knöpfe in jedem Raum", () => {
+  const h = house({ "light.a": { a: { supported_color_modes: ["onoff"] } }, "cover.a": { s: "open", a: { current_position: 100, supported_features: 15 } } }), S = (x: any) => ({ ...settings.all, ...x });
+  assert.deepEqual(effective(h, { area: "a" }, S({})).buttons, ["cover", "light"]); assert.deepEqual(effective(h, { area: "a" }, S({ room_buttons: ["light", "cover"] })).buttons, ["light", "cover"]); assert.deepEqual(effective(h, { area: "a" }, S({ room_buttons: ["light"] })).buttons, ["light"]);
+});

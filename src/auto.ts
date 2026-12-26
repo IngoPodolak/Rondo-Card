@@ -70,6 +70,9 @@ export function sliderFn(h: Hass, c: Obj, r: Room, o: Opt): Fn | undefined {
   if (!f.length && !s.entity && !c.entity) f = [...fnsOf(h, r.covers, o), ...(r.climate ? fnsOf(h, [r.climate], o) : [])];
   return f.find((x) => x.id === s.mode) ?? f[0];
 }
+/** Knöpfe der Raumvorlage, immer in derselben Reihenfolge. */
+export const SLOTS = ["temperature", "cover", "motion", "light"];
+export const slotsOf = (s: Obj): string[] => (Array.isArray(s.room_buttons) ? s.room_buttons.filter((x: string) => SLOTS.includes(x)) : SLOTS);
 export function autoButtons(h: Hass, c: Obj, r: Room, s: Obj, o: Opt): string[] {
   if (c.kind) return [];
   const color = fnsOf(h, r.lights, o).some((f) => f.id !== "bri");
@@ -84,11 +87,9 @@ export function autoButtons(h: Hass, c: Obj, r: Room, s: Obj, o: Opt): string[] 
   }
   const two = color && s.light_room === "two", out: string[] = [];
   // Ohne Thermostat oder Klima gibt es nichts zu stellen, die Temperatur steht dann nur im Text
-  if (r.climate && !two) out.push("temperature");
-  if (r.covers.length) out.push("cover");
-  // Räume mit Sperre des Melders haben sie direkt in der Kachel
-  if (r.guards.some((id) => !dead(h, id))) out.push("motion");
-  if (r.lights.length) out.push(...(two ? ["color"] : []), "light");
+  const has: Obj = { temperature: !!r.climate && !two, cover: r.covers.length > 0, motion: r.guards.some((id) => !dead(h, id)), light: r.lights.length > 0 };
+  // Reihenfolge und Auswahl gibt die gemeinsame Vorlage für alle Räume vor
+  for (const w of slotsOf(s)) if (has[w]) out.push(...(two && w === "light" ? ["color"] : []), w);
   return out.slice(0, MAX_BUTTONS);
 }
 export function autoFooter(h: Hass, c: Obj, r: Room, o: Opt): string[] {
