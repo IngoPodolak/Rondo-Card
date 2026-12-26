@@ -1,4 +1,4 @@
-// Strom ausgeklappt: Energiefluss, Verbrauch je Stunde als Balken, Preis als Kurve mit Vorschau und Schieber, größte Verbraucher.
+// Strom ausgeklappt: Energiefluss, Verbrauch je Stunde als Balken, Preis als Kurve mit Vorschau und Schieber.
 import { LitElement, html, svg, css, nothing } from "lit";
 import { list, type Obj } from "./config.ts";
 import * as H from "./ha.ts";
@@ -21,6 +21,8 @@ export function range(s: Span, now: number, last: number): [number, number] {
   if (s === "today") return [day, Math.round((+next - day) / HOUR)]; if (s === "tomorrow") return [+next, Math.round((+over - +next) / HOUR)];
   const h = new Date(now); h.setMinutes(0, 0, 0); const from = +h - 12 * HOUR, to = Math.min(+h + 24 * HOUR, Math.max(+h + HOUR, last)); return [from, Math.max(13, Math.round((to - from) / HOUR))];
 }
+/** Fehlt der Hausverbrauch, ergibt er sich aus den übrigen Werten. */
+export function split(home: number | undefined, grid: number, pv: number, bat: number) { const from = Math.max(0, pv) + Math.max(0, bat) + Math.max(0, grid), out = Math.max(0, -bat) + Math.max(0, -grid), use = Math.max(0, home ?? from - out); return { home: use, sum: Math.max(from, out + use) }; }
 export class RondoPower extends LitElement {
   static properties = { hass: { attribute: false }, config: { attribute: false }, edit: { type: Boolean }, _s: { state: true }, _i: { state: true }, _w: { state: true } };
   declare hass: Hass; declare config: Obj; declare edit: boolean; declare _s: Span; declare _i?: number; declare _w: number; private ro?: ResizeObserver;
@@ -77,13 +79,20 @@ export class RondoPower extends LitElement {
   }
   private static n = 0; private uid = ++RondoPower.n;
 
-  // ---------- Etagen und größte Verbraucher ----------
   private rest() {
-    const h = this.hass, c = this.config, F: Obj[] = (list(c.floors) ?? []).map((x) => (typeof x === "string" ? { entity: x } : x)), D = (list(c.devices) ?? []).map((x: any): Obj => (typeof x === "string" ? { entity: x } : x)).map((x) => ({ ...x, w: watt(h, x.entity) ?? 0 }) as Obj).filter((x) => x.w >= 3).sort((a, b) => b.w - a.w).slice(0, 5), max = Math.max(1, ...D.map((x) => x.w));
-    return html`${F.length ? html`<div class="fs">${F.map((x) => html`<button @click=${() => this.go(x.entity)}><small>${x.name ?? H.label(h, x.entity)}</small><b>${power(watt(h, x.entity))}</b></button>`)}</div>` : nothing}
-      ${D.length ? html`<h4>${t("Größte Verbraucher")}</h4>${D.map((x) => html`<button class="dv" @click=${() => this.go(x.entity)}><ha-icon .icon=${x.icon ?? "mdi:power-plug"}></ha-icon><span><b>${x.name ?? H.label(h, x.entity)}</b><i><u style="width:${Math.max(2, (x.w / max) * 100)}%"></u></i></span><em>${power(x.w)}</em></button>`)}` : nothing}`;
+    const h = this.hass, F: Obj[] = (list(this.config.floors) ?? []).map((x) => (typeof x === "string" ? { entity: x } : x));
+    return F.length ? html`<div class="fs">${F.map((x) => html`<button @click=${() => this.go(x.entity)}><small>${x.name ?? H.label(h, x.entity)}</small><b>${power(watt(h, x.entity))}</b></button>`)}</div>` : nothing;
   }
-  render() { return this.hass && this.config ? html`${this.flow()}${this.chart()}${this.rest()}` : nothing; }
+  // ---------- Alternative zum Energiefluss: zwei Balken, woher der Strom kommt und wohin er geht ----------
+  private bars() {
+    const h = this.hass, c = this.config, grid = watt(h, c.grid) ?? 0, pv = Math.max(0, watt(h, c.solar) ?? 0), b0 = watt(h, c.battery) ?? 0, bat = c.battery_invert ? -b0 : b0, soc = parseFloat(h.states[c.soc]?.state);
+    if (!c.grid && !c.solar && !c.battery) return nothing;
+    const S = split(watt(h, c.power), grid, pv, bat), max = Math.max(1, S.sum);
+    const row = (n: string, l: [string, number, string, string | undefined][]) => { const L = l.filter((x) => x[1] >= 1); return html`<div class="br"><h5>${n}<b>${power(L.reduce((s, x) => s + x[1], 0))}</b></h5><div class="tr">${L.map((x) => html`<i style="width:${(x[1] / max) * 100}%;--k:${x[2]}"></i>`)}</div><div class="lg">${L.map((x) => html`<button style="--k:${x[2]}" @click=${() => this.go(x[3])}><i></i>${x[0]} <b>${power(x[1])}</b></button>`)}</div></div>`; };
+    return html`<div class="bars">${row(t("Woher"), [[t("Sonne"), pv, "var(--or)", c.solar], [t("Akku"), Math.max(0, bat), "var(--gr)", c.battery], [t("Netz"), Math.max(0, grid), "var(--bl)", c.grid]])}${row(t("Wohin"), [[t("Haus"), S.home, "var(--te)", c.power], [t("Akku lädt"), Math.max(0, -bat), "var(--gr)", c.battery], [t("Einspeisung"), Math.max(0, -grid), "var(--pu)", c.grid]])}
+      ${isNaN(soc) ? nothing : html`<div class="br"><h5>${t("Akku-Ladestand")}<b>${num(soc, 0)} %</b></h5><div class="tr"><i style="width:${Math.max(0, Math.min(100, soc))}%;--k:var(--gr)"></i></div></div>`}</div>`;
+  }
+  render() { return this.hass && this.config ? html`${this.config.flow === "none" ? nothing : this.config.flow === "bars" ? this.bars() : this.flow()}${this.chart()}${this.rest()}` : nothing; }
   static styles = [colors, looks, css`:host{display:block;min-width:0;font-size:13px;--mdc-icon-size:21px;-webkit-user-select:none;user-select:none}ha-icon{display:grid;place-items:center;width:var(--mdc-icon-size);height:var(--mdc-icon-size);flex:none;pointer-events:none}
     .fw{position:relative;height:196px;margin:2px 0 8px}.fw.low{height:98px}.nd{position:absolute;width:33.33%;display:grid;justify-items:center;gap:1px;text-align:center;line-height:1.2}.nd b{font-size:13.5px;font-weight:680;font-variant-numeric:tabular-nums;margin-top:4px}.nd small{font-size:11.5px;color:var(--mut)}.ci{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;color:var(--mut);box-shadow:inset 0 0 0 2px var(--line);transition:box-shadow .3s,color .3s}.nd.on .ci{color:var(--k);box-shadow:inset 0 0 0 2px var(--k),0 0 14px color-mix(in srgb,var(--k) 34%,transparent)}
     .nd.s{left:33.33%;top:0}.nd.g{left:0;bottom:0}.nd.h{left:33.33%;bottom:0}.nd.a{left:66.66%;bottom:0}.nd.h .ci{position:relative;color:var(--ink);box-shadow:none}.nd.h .ci::before{content:"";position:absolute;inset:0;border-radius:50%;background:var(--ring);-webkit-mask:radial-gradient(circle,transparent 22px,#000 23px);mask:radial-gradient(circle,transparent 22px,#000 23px)}
@@ -94,5 +103,6 @@ export class RondoPower extends LitElement {
     .ch{display:block;touch-action:pan-y;cursor:pointer}text{font:500 10.5px var(--ha-font-family-body,Inter,system-ui,sans-serif);fill:var(--mut)}.kw{fill:color-mix(in srgb,var(--bl) 70%,var(--ink))}.dy{font-weight:650;fill:var(--ink)}.mk{font-weight:700;fill:#0a0b0d}.gr{stroke:var(--ink);stroke-opacity:.09}.mid{stroke:var(--ink);stroke-opacity:.32;stroke-dasharray:3 4}.nl{stroke:var(--ink);stroke-width:1.5;stroke-opacity:.75}.bar{fill:var(--bl);opacity:.5}.bar.on{opacity:1}.sel{fill:var(--ink);opacity:.08}.ar{opacity:.13}
     .sl{position:relative;height:34px;cursor:pointer;touch-action:none;outline-offset:-2px}.sl i{position:absolute;left:var(--l);right:var(--rr);top:15px;height:4px;border-radius:2px;background:linear-gradient(90deg,var(--bl) var(--p),var(--trk) var(--p))}.sl b{position:absolute;top:5px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.45);left:calc(var(--l) + (100% - var(--l) - var(--rr)) * var(--q,0) - 12px)}
     .fs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:7px;margin-top:6px}.fs button{display:grid;justify-items:center;padding:7px 4px;border-radius:min(16px,var(--r));background:var(--trk)}.fs small{font-size:11.5px;color:var(--mut)}.fs b{font-size:13.5px;font-weight:660;font-variant-numeric:tabular-nums}:host([look=oled]) .fs button{background:none}
-    h4{margin:12px 4px 4px;font-size:13px;font-weight:640}.dv{display:flex;align-items:center;gap:10px;width:100%;min-height:38px;padding:0 4px}.dv ha-icon{color:var(--mut)}.dv span{flex:1;min-width:0}.dv b{display:block;font-weight:560;white-space:nowrap;overflow:hidden;mask:var(--fd);-webkit-mask:var(--fd)}.dv i{display:block;height:4px;border-radius:2px;background:var(--trk);margin-top:3px;overflow:hidden}.dv u{display:block;height:100%;border-radius:2px;background:var(--bl)}.dv em{font-style:normal;font-weight:640;font-variant-numeric:tabular-nums}.mut{color:var(--mut);text-align:center}`];
+    .bars{display:grid;gap:12px;padding:6px 6px 12px}h5{margin:0 0 6px;display:flex;justify-content:space-between;font-size:12.5px;font-weight:560;color:var(--mut)}h5 b{color:var(--ink);font-weight:660;font-variant-numeric:tabular-nums}.tr{display:flex;gap:2px;height:16px;border-radius:min(8px,var(--r));overflow:hidden;background:var(--trk)}.tr i{background:var(--k);min-width:3px;transition:width .4s}
+    .lg{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:4px}.lg button{display:flex;align-items:center;gap:6px;min-height:28px;font-size:12.5px}.lg i{width:9px;height:9px;border-radius:3px;background:var(--k)}.lg b{font-weight:640;font-variant-numeric:tabular-nums}.mut{color:var(--mut);text-align:center}`];
 }

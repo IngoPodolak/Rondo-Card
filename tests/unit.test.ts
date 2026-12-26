@@ -219,3 +219,5 @@ test("Raumvorlage bestimmt Auswahl und Reihenfolge der Knöpfe in jedem Raum", (
   const h = house({ "light.a": { a: { supported_color_modes: ["onoff"] } }, "cover.a": { s: "open", a: { current_position: 100, supported_features: 15 } } }), S = (x: any) => ({ ...settings.all, ...x });
   assert.deepEqual(effective(h, { area: "a" }, S({})).buttons, ["cover", "light"]); assert.deepEqual(effective(h, { area: "a" }, S({ room_buttons: ["light", "cover"] })).buttons, ["light", "cover"]); assert.deepEqual(effective(h, { area: "a" }, S({ room_buttons: ["light"] })).buttons, ["light"]);
 });
+import { split } from "../src/power.ts";
+test("Balken: Herkunft und Verwendung gehen auf", () => { assert.deepEqual(split(1000, 700, 500, -200), { home: 1000, sum: 1200 }); assert.deepEqual(split(undefined, -300, 1500, -200), { home: 1000, sum: 1500 }); assert.deepEqual(split(0, 0, 0, 0), { home: 0, sum: 0 }); });

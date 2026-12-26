@@ -74,7 +74,7 @@ export class RondoHouse extends LitElement {
     const h = this.hass, o = ch.get("hass"); if (this.config && this.mode === "camera") this.fx.update(h);
     if (this.force) { this.force = false; return true; } if (!h || !o || ch.size !== 1 || h.demo) return true;
     if ((["locale", "themes", "entities", "areas", "floors"] as const).some((k) => (o as any)[k] !== (h as any)[k])) return true;
-    const c = this.config, l = H.changed(o, h), m = this.mode, ids = m === "floor" ? [c.power] : m === "alerts" ? (list(c.items) ?? []).map((x) => (typeof x === "string" ? x : x.entity)) : m === "energy" ? [c.power, c.price, c.energy, c.cost, c.solar, c.grid, c.battery, c.soc, ...(list(c.floors) ?? []).map((x) => x.entity ?? x), ...(list(c.devices) ?? []).map((x) => x.entity ?? x)] : [c.entity], d = m === "floor" ? ["light", "cover"] : m === "alerts" ? ["vacuum", "lock", "climate", "lawn_mower", "alarm_control_panel"] : [];
+    const c = this.config, l = H.changed(o, h), m = this.mode, ids = m === "floor" ? [c.power] : m === "alerts" ? (list(c.items) ?? []).map((x) => (typeof x === "string" ? x : x.entity)) : m === "energy" ? [c.power, c.price, c.energy, c.cost, c.solar, c.grid, c.battery, c.soc, ...(list(c.floors) ?? []).map((x) => x.entity ?? x)] : [c.entity], d = m === "floor" ? ["light", "cover"] : m === "alerts" ? ["vacuum", "lock", "climate", "lawn_mower", "alarm_control_panel"] : [];
     return l.some((id) => ids.includes(id) || d.includes(H.dom(id)) || (m === "floor" && H.isWindow(h, id)) || (m === "alerts" && H.dom(id) === "binary_sensor" && H.attr(h, id).device_class in HAZARD));
   }
   willUpdate() { if (!this.hass) return; setLang(this.hass); applyLook(this, this.hass); }

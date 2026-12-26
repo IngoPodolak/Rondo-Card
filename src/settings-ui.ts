@@ -59,7 +59,7 @@ export class RondoSettings extends LitElement {
       ${customElements.get("home-connect-card") ? L("Home Connect Card für Klima und Geräte nutzen", html`<button class="tog" role="switch" aria-label=${t("Home Connect Card für Klima und Geräte nutzen")} aria-checked=${this.v.hc_card} @click=${() => this.set("hc_card", !this.v.hc_card)}></button>`) : nothing}
       <h3>${t("Vorlage für Räume")}</h3><p class="mut">${t("Gilt für jede Raumkachel, egal welche Geräte im Raum sind. Im Editor eines Raums kannst du davon abweichen.")}</p>
       ${this.slots()}
-      ${L("Fehlt ein Gerät im Raum", this.seg("room_gap", [["keep", "Platz frei lassen"], ["close", "Aufrücken"]]))}
+      ${L("Knöpfe in der Raumkachel", this.seg("room_gap", [["keep", "Feste Plätze"], ["close", "Aufrücken"]]))}
       ${L("Zweite Zeile", this.seg("room_line", [["climate", "Temperatur"], ["state", "Licht"]]))}
       ${L("Farbe bekommt die Kachel", this.seg("room_fill", [["light", "Nur vom Licht"], ["all", "Von jedem Gerät"]]))}
       ${L("Lichtknöpfe der Raumkachel", this.seg("light_room", two))}

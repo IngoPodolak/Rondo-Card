@@ -481,7 +481,7 @@ export class RondoCard extends LitElement {
       ${size === "row" || size === "large" || this.edit ? html`<div class="more" ?inert=${!open}><div><div class="in">${this.seen ? this.e.footer.map((b, j) => { const x = this.foot(b); return x === nothing && !this.edit ? nothing : html`<div class="fi ${this.cls("footer", j)}" data-part="footer" data-i=${j}>${x === nothing ? html`<div class="s flat"><span>${target(h, c, this.e.r, this.e.o, expand("footer", b).entity ?? "").name}</span></div>` : x}</div>`; }) : nothing}</div></div></div>` : nothing}</div>`;
   }
   /** Räume ohne eigene Knopfwahl halten fehlende Knöpfe frei, damit gleiche Knöpfe in allen Räumen untereinander stehen. */
-  private get gaps() { const c = this._c!, s = settings.all; return !c.entity && !c.kind && !c.buttons && s.room_gap === "keep" && s.light_room !== "two"; }
+  private get gaps() { const c = this._c!, s = settings.all; return !c.entity && !c.kind && !c.buttons && (c.gap && c.gap !== "global" ? c.gap : s.room_gap) === "keep" && s.light_room !== "two"; }
   private slots() {
     const B = this.e.buttons; if (!this.gaps) return B.map((b, j) => this.button(b, j));
     return slotsOf(settings.all).map((w) => { const j = B.indexOf(w); return j < 0 ? html`<span class="b no" aria-hidden="true"></span>` : this.button(B[j], j); });
