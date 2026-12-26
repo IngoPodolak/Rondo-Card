@@ -16,13 +16,14 @@ export class RondoCalendar extends LitElement {
   declare hass: Hass; declare config: Obj; declare big: boolean; declare edit: boolean; declare expanded?: boolean; declare _open: boolean; declare _day?: number; declare _v: View; declare _m: number; declare _off: string[]; declare _ev?: string; declare _new?: Obj;
   private tm?: any; private io?: IntersectionObserver; private away = false;
   constructor() { super(); this._open = false; this._v = last; this._m = 0; this._off = []; }
-  private upd = () => this.requestUpdate();
+  /** Kommt gleichzeitig ein neuer Zustand an, darf der Hinweis nicht verloren gehen. */
+  private force = false; private upd = () => { this.force = true; this.requestUpdate(); };
   connectedCallback() { super.connectedCallback(); settings.addEventListener("change", this.upd); C.events.addEventListener("change", this.upd); this.io = new IntersectionObserver((e) => { const a = !e.at(-1)!.isIntersecting; if (this.away && !a) this.requestUpdate(); this.away = a; }); this.io.observe(this); this.tick(); this.requestUpdate(); }
   disconnectedCallback() { super.disconnectedCallback(); settings.removeEventListener("change", this.upd); C.events.removeEventListener("change", this.upd); this.io?.disconnect(); clearTimeout(this.tm); }
   /** Zur vollen Minute neu zeichnen, aber nur, wenn die Karte zu sehen ist. */
   private tick() { clearTimeout(this.tm); this.tm = setTimeout(() => { if (!this.away) this.requestUpdate(); this.tick(); }, 60050 - (Date.now() % 60000)); }
   /** Home Assistant meldet jede Änderung im Haus. Hier zählen nur die eigenen Kalender. */
-  shouldUpdate(ch: Map<string, any>) { const o = ch.get("hass"); return !o || ch.size > 1 || o.demo || o.locale !== this.hass.locale || o.themes !== this.hass.themes || this.ids.some((id) => o.states[id] !== this.hass.states[id]); }
+  shouldUpdate(ch: Map<string, any>) { if (this.force) { this.force = false; return true; } const o = ch.get("hass"); return !o || ch.size > 1 || o.demo || o.locale !== this.hass.locale || o.themes !== this.hass.themes || this.ids.some((id) => o.states[id] !== this.hass.states[id]); }
   willUpdate(ch: Map<string, any>) { if (!this.hass) return; setLang(this.hass); applyLook(this, this.hass); if (ch.has("config") && this.big && this.config?.fresh && !ch.get("config")) this.start(); }
   private get ids() { return C.cals(this.config ?? {}); }
   private get lc() { return this.hass.locale?.language ?? "de"; }

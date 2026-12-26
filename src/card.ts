@@ -38,7 +38,8 @@ export class RondoCard extends LitElement {
   setConfig(c: Obj) { validate(c); this.raw_ = c; this._c = merged(c); this.toggleAttribute("part", KINDS.includes(c.kind)); }
   getCardSize() { return this._c?.size === "large" ? 4 : 1; }
   getGridOptions() { const s = this._c?.size; if (this._c?.kind === "trade") return { columns: 12, rows: "auto", min_columns: 6 }; if (KINDS.includes(this._c?.kind)) return { columns: "full", rows: "auto", min_columns: 6 }; return { columns: s === "mini" ? 2 : s === "half" ? 6 : 12, rows: "auto", min_columns: s === "mini" ? 1 : s === "half" ? 4 : 6 }; }
-  private onSet = () => { if (this.rooms !== live.rooms && this.raw_) { this.rooms = live.rooms; this._c = merged(this.raw_); } this.requestUpdate(); };
+  private force = false;
+  private onSet = () => { this.force = true; if (this.rooms !== live.rooms && this.raw_) { this.rooms = live.rooms; this._c = merged(this.raw_); } this.requestUpdate(); };
   connectedCallback() {
     super.connectedCallback(); this.toggleAttribute("grid", !((this.getRootNode() as ShadowRoot).host?.localName ?? "").startsWith("rondo-")); if (this.raw_) this._c = merged(this.raw_); settings.addEventListener("change", this.onSet);
     this.ro = new ResizeObserver(() => { const w = this.offsetWidth; if (Math.abs(w - this.w) > 2) { this.w = w; this._tight = 0; this.requestUpdate(); } }); this.ro.observe(this);
@@ -49,6 +50,8 @@ export class RondoCard extends LitElement {
   disconnectedCallback() { super.disconnectedCallback(); settings.removeEventListener("change", this.onSet); this.ro?.disconnect(); clearTimeout(this.tm); clearTimeout(this.askT); clearInterval(this.clk); this.clk = undefined; this.stop(); }
   shouldUpdate(ch: Map<string, any>) {
     if (ch.has("hass") && this.hass) { if (!this.edit) { tick(this.hass); board.connect(this.hass); } this.fx.update(this.hass); }
+    // Kommt gleichzeitig ein neuer Zustand an, darf eine geänderte Einstellung nicht verloren gehen
+    if (this.force) { this.force = false; return true; }
     // Freie Fenster sind auf der Seite unsichtbar, ihre Auslöser prüft die Zeile darüber
     if (this._c?.kind === "window" && !this.edit && this.hasUpdated && ch.size === 1 && ch.has("hass")) return false;
     if (KINDS.includes(this._c?.kind) || this._c?.demo) return true;

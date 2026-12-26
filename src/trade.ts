@@ -29,12 +29,14 @@ export class RondoTrade extends LitElement {
   static properties = { hass: { attribute: false }, config: { attribute: false }, edit: { type: Boolean }, big: { type: Boolean }, _open: { state: true }, _n: { state: true }, _ask: { state: true }, _hid: { state: true }, _hrs: { state: true }, _met: { state: true }, _dim: { state: true } };
   declare hass: Hass; declare config: Obj; declare edit: boolean; declare big: boolean; declare _open: boolean; declare _n: number; declare _ask: boolean; declare _hid: Set<string>; declare _hrs: number; declare _met: "temp" | "hum"; declare _dim?: { id: string; v: number }; private tm: any;
   constructor() { super(); this._open = this._ask = false; this._n = 0; this._hid = new Set(); this._hrs = 24; this._met = "temp"; }
-  private upd = () => this.requestUpdate();
+  /** Kommt gleichzeitig ein neuer Zustand an, darf der Hinweis nicht verloren gehen. */
+  private force = false; private upd = () => { this.force = true; this.requestUpdate(); };
   connectedCallback() { super.connectedCallback(); settings.addEventListener("change", this.upd); history.addEventListener("change", this.upd); }
   disconnectedCallback() { super.disconnectedCallback(); settings.removeEventListener("change", this.upd); history.removeEventListener("change", this.upd); }
   private at = 0;
   /** Die Kachel zeichnet nur neu, wenn sich ein Gerät ihres Gewerks ändert, sonst höchstens einmal je Minute. */
   shouldUpdate(ch: Map<string, any>) {
+    if (this.force) { this.force = false; return true; }
     const h = this.hass, o = ch.get("hass"); if (!h || !o || ch.size !== 1 || h.demo || this.big) return true;
     if ((["locale", "themes", "entities", "devices", "areas", "floors"] as const).some((k) => (o as any)[k] !== (h as any)[k]) || Date.now() - this.at > 6e4) return true;
     const k = this.config?.trade as string, d = k === "open" ? ["lock", "cover"] : [P.DOM[this.k] ?? "climate"], l = H.changed(o, h);
