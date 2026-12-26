@@ -17,7 +17,7 @@ class History extends EventTarget {
     try {
       const r = await h.callWS({ type: "history/history_during_period", start_time: new Date(from).toISOString(), end_time: new Date(to).toISOString(), entity_ids: ids, minimal_response: !attrs, no_attributes: !attrs, significant_changes_only: false });
       for (const id of ids) this.m.set(`${id}|${hours}`, { at: Date.now(), from, to, p: thin(points(id, r?.[id] ?? [], from, to), hours > 48 ? 240 : 160) });
-    } catch { for (const id of ids) this.m.set(`${id}|${hours}`, { at: Date.now(), from, to, p: [] }); }
+    } catch { for (const id of ids) this.m.set(`${id}|${hours}`, { at: Date.now() - (hours > 48 ? 18e5 : 3e5) + 2e4, from, to, p: this.m.get(`${id}|${hours}`)?.p ?? [] }); setTimeout(() => this.dispatchEvent(new Event("change")), 21e3); }
     this.dispatchEvent(new Event("change"));
   }
   private fake(h: Hass, id: string, hours: number): Pt[] {

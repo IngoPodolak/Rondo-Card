@@ -30,11 +30,13 @@ class Prices extends EventTarget {
     return this.l;
   }
   private async load(h: Hass) {
+    let ok = false;
     try {
       const from = new Date(); from.setHours(0, 0, 0, 0); const r = await h.callWS({ type: "call_service", domain: "tibber", service: "get_prices", return_response: true, service_data: { start: from.toISOString(), end: new Date(+from + 48 * HOUR).toISOString() } });
-      const l = parse((Object.values(r?.response?.prices ?? {})[0] as any[]) ?? []); if (l.length) this.l = toCent(l);
+      const l = parse((Object.values(r?.response?.prices ?? {})[0] as any[]) ?? []); ok = l.length > 0; if (ok) this.l = toCent(l);
     } catch { /* Tibber gerade nicht erreichbar, beim nächsten Mal wieder */ }
-    this.at = Date.now(); this.busy = false; this.dispatchEvent(new Event("change"));
+    // Nach einem Abbruch, zum Beispiel beim Neustart, bald noch einmal fragen
+    this.at = Date.now() - (ok ? 0 : 9e5 - 2e4); this.busy = false; if (!ok) setTimeout(() => this.dispatchEvent(new Event("change")), 21e3); this.dispatchEvent(new Event("change"));
   }
   /** Vergangenes aus der Aufzeichnung, Kommendes vom Anbieter. */
   all(h: Hass, c: Obj): Price[] { const f = this.get(h, c), p = c.price ? toCent((history.get(h, c.price, 48) ?? []) as Price[]) : [], t0 = f[0]?.[0] ?? Infinity; return [...p.filter((q) => q[0] < t0), ...f]; }

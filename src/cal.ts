@@ -51,9 +51,9 @@ class Store extends EventTarget {
   get(h: Hass, id: string, from: Date, to: Date): { l?: Ev[]; bad?: boolean } {
     if (h.demo) return { l: read(h.events?.[id] ?? [], id).filter((x) => +x.e > +from && +x.s < +to) };
     const s = h.states[id]; if (!s) return { bad: true }; const k = `${id}|${+from}|${+to}`, x = this.m.get(k), sig = `${s.state}|${s.attributes.message}|${s.attributes.start_time}`;
-    if (!x?.busy && (!x || Date.now() - x.t > (x.bad ? 6e4 : 3e5) || x.st !== sig)) {
+    if (!x?.busy && (!x || Date.now() - x.t > (x.bad ? 2e4 : 3e5) || x.st !== sig)) {
       const y = { t: Date.now(), st: sig, busy: true, l: x?.l, bad: x?.bad } as any; this.m.set(k, y); if (this.m.size > 60) this.m.delete(this.m.keys().next().value!);
-      h.callApi("GET", `calendars/${id}?start=${encodeURIComponent(from.toISOString())}&end=${encodeURIComponent(to.toISOString())}`).then((r: any) => { y.l = read(r, id); y.bad = false; }, () => { y.bad = true; }).finally(() => { y.busy = false; this.dispatchEvent(new Event("change")); });
+      h.callApi("GET", `calendars/${id}?start=${encodeURIComponent(from.toISOString())}&end=${encodeURIComponent(to.toISOString())}`).then((r: any) => { y.l = read(r, id); y.bad = false; }, () => { y.bad = true; setTimeout(() => this.dispatchEvent(new Event("change")), 21e3); }).finally(() => { y.busy = false; this.dispatchEvent(new Event("change")); });
       return y;
     }
     return x!;
