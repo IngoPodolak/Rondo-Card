@@ -32,6 +32,10 @@ const beside = (): Beside | undefined => [...besides].find((b) => b.active);
 export const isBeside = (c: Obj) => { const s = beside()?.shown; return !!s && (c.entity ? s.entity === c.entity : !!c.area && !s.entity && s.area === c.area); };
 const open = new Set<RondoWindow>();
 export const anyOpen = () => open.size > 0;
+/** Steht gerade ein freies Fenster offen, zum Beispiel die Klingel? */
+export const freeOpen = () => [...open].some((w) => w.stack[0]?.kind === "window");
+/** Alle übrigen Fenster schließen. */
+export const shut = () => [...open].filter((w) => w.stack[0]?.kind !== "window").forEach((w) => w.dispatchEvent(new CustomEvent("done")));
 /** Neue Zustände an alle offenen Fenster weitergeben. */
 export const tick = (h: Hass) => { for (const w of open) if (w.hass !== h && !!w.hass.demo === !!h.demo) w.hass = h; };
 /** Aus einem Fenster heraus wird weitergeblättert. Steht der Raum neben der Liste, wechselt er dort. Sonst öffnet sich ein neues Fenster. */
@@ -59,7 +63,7 @@ export function openWindow(host: HTMLElement, c: Obj, h: Hass, gone?: () => void
   d.addEventListener("close", (e) => { if (e.target !== d) return; e.stopPropagation(); removeEventListener("popstate", pop); removeEventListener("resize", fit); ro.disconnect(); open.delete(w); d.remove(); gone?.(); if (!popped && history.state?.rondoWindow === key) history.back(); });
   const close = () => w.leave(() => d.close());
   w.addEventListener("done", close);
-  (root instanceof ShadowRoot ? root : document.body).append(d); d.showModal();
+  (root instanceof ShadowRoot ? root : document.body).append(d); d.showModal(); dispatchEvent(new Event("rondo-window"));
   return { close, el: d };
 }
 

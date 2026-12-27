@@ -20,8 +20,10 @@ export const DEFAULTS: Record<string, Obj> = {
   popup: {},
   items: { show: "auto", color: "auto", visible: "always" },
 };
+/** Vorgaben einzelner Bausteine, sie stehen nicht in der Karte. */
+export const KIND: Record<string, Obj> = { rest: { mode: "idle", after: "120", from: "700", bg: "black" }, car: { stage: "3d", body: "auto", paint: "silver" } };
 /** Bausteine, die keine Kachel sind. */
-export const KINDS = ["nav", "chips", "window", "beside", "trade", "alerts", "energy", "playing", "values", "car"];
+export const KINDS = ["nav", "chips", "window", "beside", "trade", "alerts", "energy", "playing", "values", "car", "rest"];
 /** Was die Integration liefert: Räume für alle Dashboards und das Ende von Sperren. Ohne sie bleibt beides leer. */
 export const live: { server: boolean; rooms: Record<string, Obj>; locks: Record<string, { until: string }>; plans: Record<string, any>; house?: Obj; sun?: Obj; thermostats: Record<string, Obj>; hide: string[] } = { hide: [], server: false, rooms: {}, locks: {}, plans: {}, thermostats: {} };
 export const ROOM_TILE = ["extra", "hide", "lights", "climate", "shade", "cover", "guard", "guard_on", "window"];
@@ -50,7 +52,7 @@ export function tidy(cfg: Obj): Obj {
   const out: Obj = {};
   for (const k of [...ORDER, ...Object.keys(cfg).filter((k) => !ORDER.includes(k))]) {
     let v = cfg[k];
-    if (k in DEFAULTS.tile && same(v, DEFAULTS.tile[k])) v = undefined;
+    if (k in DEFAULTS.tile && same(v, DEFAULTS.tile[k])) v = undefined; if (KIND[cfg.kind] && k in KIND[cfg.kind] && same(v, KIND[cfg.kind][k])) v = undefined;
     if ((k === "icon" || k === "slider") && v !== undefined) v = compact(k, expand(k, v));
     if (isList(k) && v !== undefined && v !== null) v = list(v)!.map((b) => compact(k, expand(k, b))).filter((b) => b !== undefined);
     if ((k === "values" || k === "lights") && Array.isArray(v)) { v = v.filter((x) => !empty(x)); if (!v.length) v = undefined; }
@@ -59,7 +61,7 @@ export function tidy(cfg: Obj): Obj {
   return out;
 }
 export function readPart(cfg: Obj, s: Sel, eff?: any[]): Obj {
-  if (s.part === "tile" && KINDS.includes(cfg.kind)) return { ...DEFAULTS.tile, ...cfg, icon: expand("icon", cfg.icon).icon };
+  if (s.part === "tile" && KINDS.includes(cfg.kind)) return { ...DEFAULTS.tile, ...KIND[cfg.kind], ...cfg, icon: expand("icon", cfg.icon).icon };
   if (s.part === "tile") return { ...DEFAULTS.tile, ...Object.fromEntries(TILE.filter((k) => cfg[k] !== undefined).map((k) => [k, cfg[k]])) };
   if (s.part === "name") return { name: cfg.name, v0: cfg.values?.[0], v1: cfg.values?.[1], v2: cfg.values?.[2] };
   if (isList(s.part)) return s.index === undefined ? {} : expand(s.part, (list(cfg[s.part]) ?? eff ?? [])[s.index]);

@@ -305,3 +305,18 @@ test("Zwei Integrationen für dasselbe Auto: jede Tür zählt einmal", () => {
   const g = garage(); for (const [id, state] of [["binary_sensor.z_status_der_tur_vorn_links", "on"], ["binary_sensor.z_status_der_tur_vorn_rechts", "off"]]) { g.states[id] = { state, attributes: { device_class: "opening" }, last_changed: "" }; g.entities[id] = { entity_id: id, device_id: "c3" }; }
   const d = car(g, { device: "c2", devices: ["c3"] }).opens.filter((x) => x.part === "door"); assert.deepEqual(d.map((x) => [x.pos, x.open]), [["vorn links", true], ["vorn rechts", false]]);
 });
+
+// ---------- Ruheansicht ----------
+import * as Q from "../src/quiet.ts";
+test("Ruheansicht: günstig bis und günstig ab", () => {
+  const h = 36e5, p = [30, 12, 13, 28, 31, 12].map((v, i) => [i * h, v] as [number, number]), a = Q.deal(p, 1.5 * h)!; assert.deepEqual([a.v, a.cheap, a.at, a.best], [12, true, 3 * h, h]);
+  const b = Q.deal(p, 3.2 * h)!; assert.deepEqual([b.v, b.cheap, b.at], [28, false, 5 * h]); assert.equal(Q.deal([[0, 20], [h, 20.2]], 10)!.at, undefined); assert.equal(Q.deal([], 0), undefined); assert.equal(Q.deal([[0, 20]], 9 * h), undefined);
+});
+test("Ruheansicht: Nacht aus Sonnenzeiten", () => { const d = (h: number, n = 0) => +new Date(2026, 0, 10 + n, h), sun = { attributes: { next_rising: new Date(d(8, 1)).toISOString(), next_setting: new Date(d(17)).toISOString() } }; assert.deepEqual([5, 9, 16, 18].map((h) => Q.dark(sun, d(h))), [true, false, false, true]); assert.equal(Q.dark(undefined, d(23)), true); });
+test("Ruheansicht: Wann ist der Termin", () => { const now = new Date(2026, 0, 7, 21), T = (d: Date) => `${d.getHours()}:00`, w = (d: Date, all = false) => Q.whenText(d, all, now, "de", T, ["heute", "morgen", "jetzt"]); assert.deepEqual([w(new Date(2026, 0, 7, 22)), w(new Date(2026, 0, 7, 20)), w(new Date(2026, 0, 8, 9)), w(new Date(2026, 0, 9), true), w(new Date(2026, 0, 10, 10))], ["heute 22:00", "jetzt", "morgen 9:00", "Freitag", "Sa 10:00"]); });
+test("Ruheansicht: Quellen aus Dashboard und Haus", () => {
+  const h = { states: { "weather.a": { state: "sunny", attributes: {} }, "calendar.x": { state: "off", attributes: {} }, "calendar.y": { state: "off", attributes: {} }, "lock.car": { state: "locked", attributes: {} }, "lock.door": { state: "locked", attributes: {} } }, entities: { "lock.car": { device_id: "c1" }, "calendar.y": { hidden: true } } } as any;
+  const s = Q.sources(h, { price: "sensor.p" }, { cars: [{ device: "c1" }], energy: { power: "sensor.w", price: "sensor.old" } }); assert.deepEqual([s.weather, s.calendars, s.lock, s.energy], ["weather.a", ["calendar.x"], "lock.door", { power: "sensor.w", price: "sensor.p" }]);
+});
+test("Ruheansicht: Aufgaben, Freigabe und Versatz", () => { assert.deepEqual(Q.open([{ summary: "b" }, { summary: "a", due: "2026-01-02" }, { summary: "c", status: "completed" }]).map((x) => x.summary), ["a", "b"]); const ok = { edit: false, hidden: false, free: false, width: 1280, min: 700 }; assert.equal(Q.mayRest(ok), true); assert.equal(Q.mayRest({ ...ok, width: 412 }), false); assert.equal(Q.mayRest({ ...ok, free: true }), false); for (let i = 0; i < 90; i++) { const [x, y] = Q.drift(i); assert.ok(Math.abs(x) <= 7 && Math.abs(y) <= 5); } });
+test("Vorgaben eines Bausteins stehen nicht in der Karte", () => assert.deepEqual(tidy({ type: "custom:rondo-card", kind: "rest", mode: "idle", after: "300", bg: "black" }), { type: "custom:rondo-card", kind: "rest", after: "300" }));
