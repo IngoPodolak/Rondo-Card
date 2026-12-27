@@ -21,7 +21,7 @@ class History extends EventTarget {
     this.dispatchEvent(new Event("change"));
   }
   private fake(h: Hass, id: string, hours: number): Pt[] {
-    const cur = H.attr(h, id).current_temperature ?? parseFloat(h.states[id]?.state), to = Date.now(), n = 72; if (isNaN(cur)) return []; const s = [...id].reduce((a, c) => a + c.charCodeAt(0), 0);
+    const cur = H.attr(h, id).current_temperature ?? parseFloat(h.states[id]?.state), to = Date.now(), n = 72; if (isNaN(cur)) return []; if (H.attr(h, id).device_class === "power") { const q = [...id].reduce((a, c) => a + c.charCodeAt(0), 0) % 7; return Array.from({ length: 97 }, (_, i) => { const at = to - hours * 36e5 * (1 - i / 96), d = new Date(at), z = (d.getHours() * 4 + d.getMinutes() / 15 + q * 5) % 96; return [at, i === 96 ? cur : Math.round((z > 26 && z < 33 ? cur * 1.9 : z > 50 && z < 58 ? cur * 1.2 : z > 72 && z < 88 ? cur * 1.4 : cur * 0.08) * (1 + 0.1 * Math.sin(i)))] as Pt; }); } const s = [...id].reduce((a, c) => a + c.charCodeAt(0), 0);
     const f = (t: number) => { const x = new Date(t).getHours() + new Date(t).getMinutes() / 60; return Math.sin(((x - 9 + (s % 5)) / 24) * 2 * Math.PI) * 1.2 + Math.sin(t / 72e5 + s) * 0.35; }, d = cur - f(to); return Array.from({ length: n }, (_, i) => { const t = to - hours * 36e5 * (1 - i / (n - 1)); return [t, +(d + f(t)).toFixed(2)]; });
   }
 }

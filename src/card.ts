@@ -38,7 +38,7 @@ export class RondoCard extends LitElement {
   static getStubConfig() { return {}; }
   setConfig(c: Obj) { validate(c); this.raw_ = c; this._c = merged(c); this.toggleAttribute("part", KINDS.includes(c.kind)); }
   getCardSize() { return this._c?.size === "large" ? 4 : 1; }
-  getGridOptions() { const s = this._c?.size; if (["trade", "energy"].includes(this._c?.kind)) return { columns: 12, rows: "auto", min_columns: 6 }; if (KINDS.includes(this._c?.kind)) return { columns: "full", rows: "auto", min_columns: 6 }; return { columns: s === "mini" ? 2 : s === "half" ? 6 : 12, rows: "auto", min_columns: s === "mini" ? 1 : s === "half" ? 4 : 6 }; }
+  getGridOptions() { const s = this._c?.size; if (["trade", "energy"].includes(this._c?.kind)) return { columns: 12, rows: "auto", min_columns: 6 }; if (KINDS.includes(this._c?.kind)) return { columns: "full", rows: "auto", min_columns: 6 }; return { columns: s === "mini" ? 2 : s === "half" || (s === "square" && H.dom(this._c?.entity) === "sensor") ? 6 : 12, rows: "auto", min_columns: s === "mini" ? 1 : s === "half" ? 4 : 6 }; }
   private force = false;
   private onSet = () => { this.force = true; if (this.rooms !== live.rooms && this.raw_) { this.rooms = live.rooms; this._c = merged(this.raw_); } this.requestUpdate(); };
   connectedCallback() {
@@ -450,6 +450,8 @@ export class RondoCard extends LitElement {
   }
   /** Mediaplayer ohne eigene Knöpfe bekommen die gemeinsame Musikkachel. */
   private get plainMedia() { const c = this._c!; return !c.kind && !!c.entity && H.dom(c.entity) === "media_player" && !c.buttons && !c.footer && !c.slider && !this.bare && ["row", "large"].includes(c.size ?? "row"); }
+  /** Messwerte ohne eigene Knöpfe bekommen die Wert-Kachel mit Kurve. */
+  private get plainValue() { const c = this._c!; return !c.kind && !!c.entity && H.dom(c.entity) === "sensor" && !c.buttons && !c.footer && !c.slider && !c.values && !c.badge && !this.bare && ["row", "large", "square"].includes(c.size ?? "row"); }
   render() {
     const h = this.hass, c = this._c; if (!h || !c) return nothing;
     const house = () => html`<rondo-house .hass=${h} .config=${c} ?edit=${this.edit} ?preview=${this.preview} .expanded=${this.expanded}></rondo-house>`;
@@ -459,6 +461,8 @@ export class RondoCard extends LitElement {
     if (c.entity && H.dom(c.entity) === "calendar" && !c.kind) return html`<rondo-calendar .hass=${h} .config=${c} ?edit=${this.edit} .expanded=${this.expanded}></rondo-calendar>`;
     if (c.kind === "alerts" || c.kind === "energy" || (!c.kind && c.entity && ["camera", "select", "input_select"].includes(H.dom(c.entity)) && !c.buttons && (c.size ?? "row") === "row")) return house();
     if (c.kind === "playing" || this.plainMedia) return html`<rondo-media .hass=${h} .config=${{ ...c, room: this.room }} ?edit=${this.edit} ?preview=${this.preview} .expanded=${this.expanded}></rondo-media>`;
+    if (c.kind === "car") return html`<rondo-car .hass=${h} .config=${c} ?edit=${this.edit} .expanded=${this.expanded}></rondo-car>`;
+    if (c.kind === "values" || this.plainValue) return html`<rondo-value .hass=${h} .config=${c} .room=${this.room} ?edit=${this.edit} .expanded=${this.expanded}></rondo-value>`;
     if (c.kind === "trade") return html`<rondo-trade .hass=${h} .config=${c} ?edit=${this.edit}></rondo-trade>`;
     if (KINDS.includes(c.kind)) return html`<rondo-extra .hass=${h} .config=${c} ?edit=${this.edit} ?preview=${this.preview} .sel=${this.sel}></rondo-extra>`;
     if (!c.area && !c.entity) return html`<div class="t"><div class="r"><span class="sym" style="--c:var(--bl)"><ha-icon icon="mdi:shape-plus-outline"></ha-icon></span><span class="tx"><b>Rondo</b><span>${t("Raum oder Gerät wählen")}</span></span></div></div>`;
