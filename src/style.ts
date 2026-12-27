@@ -10,6 +10,7 @@ export const colors = css`
   *{box-sizing:border-box}
   button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0;text-align:inherit;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
   :focus-visible{outline:2.5px solid var(--bl);outline-offset:2px}
+  .tx:focus-visible,.hit:focus-visible,.sym:focus-visible{outline-offset:-3px;border-radius:min(25px,var(--r))}
   @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}`;
 export const looks = css`
   :host([look~=oled]){--card:transparent;--edge:transparent;--btn:#1c1d21;--trk:#1a1b1f;--mut:#9a9da6;--ink:#f6f7f9;--or:#ff7a1f;--bl:#3f97ff;--te:#1fe0c8;--cy:#3fc8ff;--gr:#3ddc7f;--re:#ff5a5a;--pu:#a782ff;--ye:#ffc01f;--f0:55%;--f1:55%}

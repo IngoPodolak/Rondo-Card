@@ -63,9 +63,11 @@ export function openWindow(host: HTMLElement, c: Obj, h: Hass, gone?: () => void
   d.addEventListener("keydown", (e) => e.stopPropagation());
   d.addEventListener("cancel", (e) => { e.stopPropagation(); if (e.target !== d) return; e.preventDefault(); w.back(); });
   // Zurück-Taste am Handy schließt das Fenster, nicht das Dashboard
+  // Wer mit Finger oder Maus geöffnet hat, sieht nach dem Schließen keinen Rahmen für die Tastaturbedienung
+  const act = () => { let e: any = document.activeElement; while (e?.shadowRoot?.activeElement) e = e.shadowRoot.activeElement; return e as HTMLElement | null; }, keys = !!act()?.matches(":focus-visible");
   const key = `r${Date.now()}${Math.random()}`; let popped = false; const pop = () => { if (history.state?.rondoWindow !== key && ![...open].some((x) => x !== w && x.key === history.state?.rondoWindow && x.key > key)) { popped = true; d.close(); } };
   w.key = key; history.pushState({ ...history.state, rondoWindow: key }, ""); addEventListener("popstate", pop);
-  d.addEventListener("close", (e) => { if (e.target !== d) return; e.stopPropagation(); removeEventListener("popstate", pop); removeEventListener("resize", fit); ro.disconnect(); open.delete(w); d.remove(); gone?.(); if (!popped && history.state?.rondoWindow === key) history.back(); });
+  d.addEventListener("close", (e) => { if (e.target !== d) return; e.stopPropagation(); removeEventListener("popstate", pop); removeEventListener("resize", fit); ro.disconnect(); open.delete(w); d.remove(); if (!keys && !open.size) act()?.blur(); gone?.(); if (!popped && history.state?.rondoWindow === key) history.back(); });
   const close = () => w.leave(() => d.close());
   w.addEventListener("done", close);
   (root instanceof ShadowRoot ? root : document.body).append(d); d.showModal(); dispatchEvent(new Event("rondo-window"));

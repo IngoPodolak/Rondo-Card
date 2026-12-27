@@ -1,4 +1,5 @@
 // Ein Gerät, viele Einträge: Fernseher, Lautsprecher und Streaming-Boxen erscheinen oft über mehrere Integrationen. Rondo macht daraus ein Gerät.
+import { appOf, type App } from "./app.ts";
 import { settings } from "./settings.ts";
 import { areaOf, attr, dead, dom, feat, label, ofDev, ofDom, type Hass } from "./ha.ts";
 const plain = (s: unknown) => String(s ?? "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]/g, "");
@@ -46,7 +47,7 @@ export const everyFamily = (h: Hass): string[][] => [...new Set(all(h).values())
 export const single = (h: Hass, ids: string[]): string[] => [...new Set(ids.map((id) => lead(h, id)))];
 export const isMass = (h: Hass, id: string) => (plat(h, id) === "music_assistant" || !!attr(h, id).mass_player_type) && !screen(h, id);
 
-export interface Player { ids: string[]; id: string; name: string; area?: string; room?: string; /** läuft gerade */ now?: string; playing: boolean; on: boolean; gone: boolean; tv: boolean; film: boolean; title?: string; by?: string; album?: string; pic?: string; len: number; play?: string; prev?: string; next?: string; seek?: string; vol?: string; level?: number; step?: string; mute?: string; muted: boolean; power?: string; source?: string; sound?: string; remote?: string; mass?: string; group: string[] }
+export interface Player { ids: string[]; id: string; name: string; area?: string; room?: string; /** läuft gerade */ now?: string; playing: boolean; on: boolean; gone: boolean; tv: boolean; film: boolean; title?: string; by?: string; album?: string; pic?: string; len: number; play?: string; prev?: string; next?: string; seek?: string; vol?: string; level?: number; step?: string; mute?: string; muted: boolean; power?: string; source?: string; sound?: string; remote?: string; mass?: string; group: string[]; /** App, aus der es kommt */ app?: App }
 /** Ein Gerät mit allem, was seine Einträge zusammen können. Jede Aufgabe geht an den Eintrag, der sie beherrscht. */
 export function player(h: Hass, id: string): Player {
   const ids = family(h, id), up = ids.filter((x) => !dead(h, x) && !screen(h, x)), S = (x: string) => h.states[x].state as string, F = (x: string, b: number) => feat(h, x, b), main = lead(h, id), run = (x: string) => ["playing", "buffering"].includes(S(x));
@@ -56,9 +57,10 @@ export function player(h: Hass, id: string): Player {
   const pw = (b: number) => up.find((x) => F(x, b) && !isMass(h, x)) ?? up.find((x) => F(x, b)), on = !!now || (own && tv ? awake(own) : up.some(awake)), power = pw(on ? 256 : 128), mass = up.find((x) => isMass(h, x)), g: string[] = (mass && attr(h, mass).group_members) ?? [];
   const hears = (x: string) => awake(x) && typeof attr(h, x).volume_level === "number", vol = on ? can(4, hears) : undefined, step = on ? can(1024, awake) ?? vol : undefined, ctl = (b: number) => (now ? (F(now, b) ? now : undefined) : undefined), play = now && (F(now, 1) || F(now, 16384)) ? now : up.find((x) => isMass(h, x) && F(x, 16384)), kind = a.media_content_type;
   const list = (k: string, b: number) => (on ? up.find((x) => F(x, b) && attr(h, x)[k]?.length > 1 && !isMass(h, x)) : undefined), area = ids.map((x) => areaOf(h, x)).find(Boolean) ?? undefined, dev = ids.map((x) => h.entities?.[x]?.device_id).filter(Boolean);
+  const app = on ? appOf(h, up, now) : undefined;
   return {
-    ids, id: main, name: label(h, main).replace(/^\[[^\]]*\]\s*/, "").replace(/\s+[0-9a-f]{6}$/i, "").trim(), area, room: h.areas?.[area!]?.name, now, playing: !!now && run(now), on, gone: !up.length, tv, film: ["movie", "tvshow", "video", "episode", "channel"].includes(kind) || (tv && !!now && kind !== "music"),
-    title: a.media_title, by: a.media_artist ?? a.media_series_title ?? a.media_channel, album: a.media_album_name, pic: a.entity_picture, len: +a.media_duration || 0,
+    ids, id: main, app, name: label(h, main).replace(/^\[[^\]]*\]\s*/, "").replace(/\s+[0-9a-f]{6}$/i, "").trim(), area, room: h.areas?.[area!]?.name, now, playing: !!now && run(now), on, gone: !up.length, tv, film: ["movie", "tvshow", "video", "episode", "channel"].includes(kind) || (tv && !!now && kind !== "music"),
+    title: a.media_title || (now && run(now) ? app?.n : undefined), by: a.media_artist ?? a.media_series_title ?? a.media_channel, album: a.media_album_name, pic: a.entity_picture, len: +a.media_duration || 0,
     play, prev: ctl(16), next: ctl(32), seek: now && F(now, 2) && a.media_duration > 0 ? now : undefined, vol, level: vol ? Math.round(attr(h, vol).volume_level * 100) : undefined, step, mute: on ? can(8, awake) : undefined, muted: order.some((x) => attr(h, x).is_volume_muted === true), power,
     source: list("source_list", 2048), sound: list("sound_mode_list", 65536), remote: dev.flatMap((d) => ofDev(h, d)).map((e) => e.entity_id).find((e) => dom(e) === "remote" && !dead(h, e)), mass, group: g.length > 1 ? g : mass ? [mass] : [],
   };

@@ -353,6 +353,7 @@ test("camera: what was seen today", async () => {
   assert.deepEqual(merge([{ k: "move", t: 0 }, { k: "move", t: m }]).length, 1);
 });
 // ---------- Was gerade arbeitet ----------
+import { appOf, known } from "../src/app.ts";
 import * as J from "../src/job.ts"; import { setLang } from "../src/i18n.ts";
 const NOW = +new Date(2026, 0, 5, 18, 0), iso = (min: number) => new Date(NOW + min * 6e4).toISOString();
 /** Erfundenes Haus: [Gerät, Integration, Übersetzungsschlüssel, Zustand, Attribute] je Entität. */
@@ -387,4 +388,14 @@ test("Arbeitet: fertig bis die Tür aufgeht oder neu gestartet wird", () => {
 test("Arbeitende Geräte: Hauptzustand vor Arbeitsschritt, Handys zählen nicht", () => {
   const h = plant({ "sensor.a_stage": ["p", "x", "stage", "printing", en("printing", "heating_bed", "idle")], "sensor.b_status": ["p", "x", "print_status", "running", en("idle", "running", "finish")], "sensor.c_progress": ["p", "x", "print_progress", "40", pc], "sensor.phone_activity": ["q", "mobile_app", undefined, "still", en("still", "running")], "sensor.phone_left": ["q", "mobile_app", "remaining_charge_time", "10", hrs] }, { p: "Printer", q: "Phone" }), S = J.sources(h);
   assert.deepEqual(S.map((s) => [s.kind, s.mains[0]]), [["print", "sensor.b_status"]]);
+});
+test("Medien: App erkennen, wenn kein Titelbild da ist", () => {
+  assert.deepEqual(["com.google.android.youtube.tv", "YouTube Music", "com.netflix.ninja", "com.amazon.amazonvideo.livingroom", "com.disney.disneyplus", "de.swr.avp.ard.tv", "youtube.leanback.v4", "com.webos.app.hdmi2", "Guardian", "Max", "Wohnzimmer Standard"].map((x) => known(x)?.n), ["YouTube", "YouTube Music", "Netflix", "Prime Video", "Disney+", "ARD Mediathek", "YouTube", undefined, undefined, "HBO Max", undefined]);
+  const h: any = { states: { "media_player.a": { state: "playing", attributes: { app_name: "Mein Kino" } }, "media_player.b": { state: "on", attributes: { app_id: "com.netflix.ninja" } }, "media_player.c": { state: "playing", attributes: { source: "Music Assistant Queue" } }, "media_player.d": { state: "off", attributes: { app_id: "netflix" } } } };
+  assert.equal(appOf(h, ["media_player.a", "media_player.b"], "media_player.a")?.s, "MK"); assert.equal(appOf(h, ["media_player.b", "media_player.c"], "media_player.c")?.n, "Netflix"); assert.equal(appOf(h, ["media_player.c", "media_player.d"], "media_player.c"), undefined);
+});
+test("Arbeitende Geräte: Startzeit bleibt ruhig, Fenster wird gefunden", () => {
+  assert.equal(J.steady("x", 1e6), 1e6); assert.equal(J.steady("x", 1e6 + 6e4), 1e6); assert.equal(J.steady("x", 1e6 + 6e5), 1e6 + 6e5);
+  const h: any = { entities: { "sensor.dish": { device_id: "d" } }, devices: { d: { identifiers: [["brand", "0140"]] } } }, s: any = { mains: ["sensor.dish"] }, W = (id: string, cards: any[]) => ({ kind: "window", id, cards });
+  assert.equal(J.windowOf(h, s, [W("other", [{ device: "99" }]), W("dish", [{ device: "0140" }])]), "dish"); assert.equal(J.windowOf(h, s, [W("other", [{ device: "99" }])]), undefined);
 });

@@ -66,6 +66,11 @@ export function sources(h: Hass): Source[] {
   for (const s of res) { const own = h.devices?.[s.dev]?.name_by_user; if (!own && KIND[s.kind].r && res.filter((x) => x.kind === s.kind).length === 1) s.name = t(KIND[s.kind].n); }
   for (const s of res) s.key = [...s.mains].sort()[0]; memo = { l, e: h.entities, d: h.devices, s: res }; return res;
 }
+/** Das freie Fenster des Dashboards, in dem dieses Gerät steckt. */
+export function windowOf(h: Hass, s: Source, frees: Obj[]): string | undefined {
+  const devs = s.car ? [s.car.device, ...(s.car.devices ?? [])] : s.mains.map((id) => h.entities?.[id]?.device_id).filter(Boolean), want = new Set<string>([...s.mains, ...devs, ...devs.flatMap((d: string) => (h.devices?.[d]?.identifiers ?? []).map((x: any[]) => String(x[1])))]);
+  const has = (x: any): boolean => (typeof x === "string" ? want.has(x) : !!x && typeof x === "object" && Object.values(x).some(has)); return frees.filter((f) => f.kind === "window" && has(f.cards)).sort((a, b) => a.cards.length - b.cards.length)[0]?.id;
+}
 /** Autos kommen aus den Auto-Kacheln des Dashboards, dort ist schon geklärt, welche Geräte zusammengehören. */
 export const carSources = (h: Hass, tiles: Obj[]): Source[] => tiles.filter((c) => c.device && (h.devices?.[c.device] || h.demo)).map((c) => ({ key: `car:${c.device}`, kind: "car", name: clean(c.name ?? h.devices?.[c.device]?.name_by_user ?? h.devices?.[c.device]?.name ?? t("Auto")), mains: [], doors: [], roles: {}, ids: [c.device, ...(c.devices ?? [])].flatMap((d) => H.ofDev(h, d).map((e) => e.entity_id)), car: c }));
 
@@ -99,11 +104,11 @@ export function job(h: Hass, s: Source, now = Date.now(), ended?: number, seen?:
   const P: Phase[] = ["error", "run", "pause", "wait", "done", "idle", "gone"], all = s.mains.map((id) => ({ id, p: phaseOf(h.states[id]?.state) })).sort((a, b) => P.indexOf(a.p) - P.indexOf(b.p)), top = all[0]; o.id = top.id; o.ph = top.p; const w = word(h.states[top.id]?.state), on = ["run", "pause"].includes(o.ph);
   const end = ts("end"), left = dur("left"), start = ts("start"), step = say("step"), prog = say("prog"), title = val("title")?.state, a = n("layer"), z = n("layers");
   if (on) { o.end = o.ph === "run" ? (end && end > now ? end : left ? now + left : undefined) : undefined; o.left = o.end ? o.end - now : left; o.pct = cap(n("pct")) ?? (start && o.end && o.end > start ? cap(((now - start) / (o.end - start)) * 100) : undefined); }
-  const rest = o.left ? `${t("noch")} ${span(o.left)}` : "", layers = a !== undefined && z ? `${num(a, 0)} ${t("von")} ${num(z, 0)}` : "", early = /^(prepare|preparing|init|slicing|preheating)$/.test(w), si = dur("startin");
+  const rest = o.left ? `${t("noch")} ${span(o.left)}` : "", layers = a !== undefined && z ? `${num(a, 0)} ${t("von")} ${num(z, 0)}` : "", early = /^(prepare|preparing|init|slicing|preheating)$/.test(w), si = dur("startin"), begin = si ? steady(s.key, now + si) : 0;
   if (o.ph === "done") o.at = Date.parse(h.states[top.id].last_changed) || now; else if (o.ph === "idle" && s.kind !== "print" && ended) o.at = ended;
   if (o.at && ((seen && seen >= o.at) || now - o.at > 432e5)) o.at = undefined; if (o.at) o.ph = "done"; else if (o.ph === "done") o.ph = "idle"; if (o.ph === "done") o.c = "var(--gr)"; if (o.ph === "error") o.c = "var(--re)";
-  o.text = o.ph === "run" ? (early ? [t("Bereitet vor"), rest] : s.kind === "print" ? [layers ? `${t("Schicht")} ${layers}` : "", rest] : [rest, o.end ? `${t("fertig")} ${by(o.end)}` : ""]).filter(Boolean).join(", ") || t("Läuft gerade") : o.ph === "pause" ? [t("Angehalten"), rest].filter(Boolean).join(", ") : o.ph === "wait" ? (si ? `${t("Startet")} ${by(now + si)}` : t("Startet später")) : o.ph === "error" ? t(w === "actionrequired" ? "Braucht Hilfe" : "Störung") : o.ph === "gone" ? t("Nicht erreichbar") : o.ph === "done" ? `${t("Fertig seit")} ${span(now - o.at!)}` : t("Bereit");
-  if (on || o.ph === "wait") { if (s.kind === "print" && title) o.rows.push(["Auftrag", title]); if (prog) o.rows.push(["Programm", prog]); if (step && !/^(none|unknown)$/.test(word(val("step")?.state))) o.rows.push([s.kind === "print" ? "Schritt" : "Phase", step]); if (layers) o.rows.push(["Schicht", layers]); if (o.end) o.rows.push(["Fertig", until(o.end)]); if (si && o.ph === "wait") o.rows.push(["Start", until(now + si)]); for (const [r, l] of [["nozzle", "Düse"], ["bed", "Druckbett"]] as [Role, string][]) { const v = n(r); if (v !== undefined) o.rows.push([l, `${num(v, 0)} ${val(r)!.attributes.unit_of_measurement}`]); } }
+  o.text = o.ph === "run" ? (early ? [t("Bereitet vor"), rest] : s.kind === "print" ? [layers ? `${t("Schicht")} ${layers}` : "", rest] : [rest, o.end ? `${t("fertig")} ${by(o.end)}` : ""]).filter(Boolean).join(", ") || t("Läuft gerade") : o.ph === "pause" ? [t("Angehalten"), rest].filter(Boolean).join(", ") : o.ph === "wait" ? (si ? `${t("Startet")} ${by(begin)}` : t("Startet später")) : o.ph === "error" ? t(w === "actionrequired" ? "Braucht Hilfe" : "Störung") : o.ph === "gone" ? t("Nicht erreichbar") : o.ph === "done" ? `${t("Fertig seit")} ${span(now - o.at!)}` : t("Bereit");
+  if (on || o.ph === "wait") { if (s.kind === "print" && title) o.rows.push(["Auftrag", title]); if (prog) o.rows.push(["Programm", prog]); if (step && !/^(none|unknown)$/.test(word(val("step")?.state))) o.rows.push([s.kind === "print" ? "Schritt" : "Phase", step]); if (layers) o.rows.push(["Schicht", layers]); if (o.end) o.rows.push(["Fertig", until(o.end)]); if (si && o.ph === "wait") o.rows.push(["Start", until(begin)]); for (const [r, l] of [["nozzle", "Düse"], ["bed", "Druckbett"]] as [Role, string][]) { const v = n(r); if (v !== undefined) o.rows.push([l, `${num(v, 0)} ${val(r)!.attributes.unit_of_measurement}`]); } }
   if (o.ph === "run") press("pause", "pause"); if (o.ph === "pause") press("resume", "resume"); if (on) press("stop", "stop", true); return o;
 }
 export interface Row { s: string; t: number }
@@ -115,4 +120,7 @@ export function ended(rows: Row[], doors: Row[][], now: number): number | undefi
 const ORDER: Phase[] = ["error", "run", "pause", "done", "wait", "idle", "gone"];
 /** Was zuerst fertig wird, steht oben. */
 export const sorted = (l: Job[]): Job[] => [...l].sort((a, b) => ORDER.indexOf(a.ph) - ORDER.indexOf(b.ph) || Math.round((a.left ?? 9e12) / 6e4) - Math.round((b.left ?? 9e12) / 6e4) || a.name.localeCompare(b.name));
+/** Gemeldet wird nur die Restzeit bis zum Start. Schwankt die Uhrzeit daraus um eine Minute, bleibt die erste stehen. */
+const begins = new Map<string, number>();
+export const steady = (key: string, at: number) => { const old = begins.get(key); if (old !== undefined && Math.abs(old - at) < 9e4) return old; begins.set(key, at); return at; };
 export const working = (j: Job) => !["idle", "gone"].includes(j.ph);
