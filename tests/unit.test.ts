@@ -239,3 +239,6 @@ test("Was der KNX-Bus weiß, wird nicht mehr geraten", () => {
 });
 test("Kurzes Flackern des Melders fällt weg", () => { const c = (t: number, s: string) => ({ t, id: "light.a", s, k: "device", n: "" }) as any; assert.deepEqual(join([c(0, "on"), c(5e5, "off"), c(5e5 + 300, "on"), c(9e5, "off")]).map((x) => x.t), [0, 9e5]); });
 test("Zeiten für Spuren", () => { const r = (t: number, s: string) => ({ t, s, a: {} }); assert.deepEqual(spans([r(0, "off"), r(5, "on"), r(9, "off"), r(12, "on")], (x) => x.s === "on", 20), [[5, 9], [12, 20]]); assert.deepEqual(union([[[0, 5], [8, 9]], [[4, 6]]]), [[0, 6], [8, 9]]); });
+
+import { goalColor } from "../src/auto.ts";
+test("Klima: rot beim Heizen, blau beim Kühlen, grün am Ziel", () => { const h: any = house({}), c = (state: string, ist: number, soll: number, a = {}) => { h.states["climate.a"] = { state, attributes: { current_temperature: ist, temperature: soll, ...a } }; return goalColor(h, "climate.a"); }; assert.deepEqual([c("heat", 20, 22), c("cool", 25, 22), c("heat", 22.5, 22), c("cool", 21, 22), c("heat_cool", 25, 22, { hvac_action: "cooling" })], ["var(--re)", "var(--bl)", "var(--gr)", "var(--gr)", "var(--bl)"]); });

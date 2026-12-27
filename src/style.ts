@@ -27,9 +27,9 @@ export const looks = css`
   :host([look~=theme]) .t,:host([look~=theme]) .mini{-webkit-backdrop-filter:var(--ha-card-backdrop-filter,none);backdrop-filter:var(--ha-card-backdrop-filter,none)}
   /* OLED: rahmenlos, nur Eingeschaltetes bekommt eine Fläche */
   :host([look=oled]) :is(.b,.rb,.nn):not(.on):not(.re):not(.pl):not([aria-pressed=true]),:host([look=oled]) .sym.idle{background:none}
-  :host(:is([look=oled],[look=glass],[look=glass-light]):not([drag])) .bgs:not(.lit) .fill:not(.live){opacity:0}
-  /* Standard: flach wie Bubble Card. Nur Licht füllt die Kachel, andere Geräte zeigen ihre Farbe im Symbol und in den Knöpfen. */
-  :host([look~=theme]:not([drag])) .bgs:not(.lit) .fill:not(.live){opacity:0}
+  :host(:is([look=oled],[look=glass],[look=glass-light]):not([drag])) .bgs:not(.lit):not(.goal) .fill:not(.live){opacity:0}
+  /* Standard: flach wie Bubble Card. Licht füllt die Kachel, Klima zeigt darin den Abstand zur Solltemperatur, andere Geräte zeigen ihre Farbe im Symbol und in den Knöpfen. */
+  :host([look~=theme]:not([drag])) .bgs:not(.lit):not(.goal) .fill:not(.live){opacity:0}
   /* Milchglas: feine Lichtkante und ein Schimmer in der Farbe des Geräts. Nur Verläufe, damit auch schwache Tablets flüssig bleiben. */
   :host([frost]){--gl:rgba(255,255,255,.15);--gh:color-mix(in srgb,var(--ink) 8%,transparent);--gm:color-mix(in srgb,var(--ink) 1.5%,transparent);--rim:inset 0 1px 0 var(--gl),inset 0 0 0 1px color-mix(in srgb,var(--ink) 7%,transparent);--sheen:linear-gradient(160deg,var(--gh),var(--gm) 55%,color-mix(in srgb,var(--ink) 4%,transparent))}
   :host([frost][look~=light]),:host([frost][look~=glass-light]){--gl:rgba(255,255,255,.95);--gh:rgba(255,255,255,.6);--gm:transparent;--rim:inset 0 1px 0 var(--gl),inset 0 0 0 1px rgba(20,30,50,.05),0 1px 5px rgba(30,40,60,.07)}

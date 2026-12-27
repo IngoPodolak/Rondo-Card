@@ -2,7 +2,7 @@ import { LitElement, html, css, svg, nothing, type TemplateResult } from "lit";
 import { expand, isList, KINDS, live, merged, tidy, validate, type Obj, type Sel } from "./config.ts";
 import * as H from "./ha.ts";
 import type { Fn, Hass } from "./ha.ts";
-import { slotsOf, LOCK, effective, target, tracked, primary, iconOf, hvacColor, hvacIcon, type Eff, type Target } from "./auto.ts";
+import { slotsOf, LOCK, effective, target, tracked, primary, iconOf, hvacColor, goalColor, hvacIcon, type Eff, type Target } from "./auto.ts";
 import { applyLook, settings } from "./settings.ts";
 import { num, setLang, t } from "./i18n.ts";
 import { colors, looks, named } from "./style.ts";
@@ -107,7 +107,7 @@ export class RondoCard extends LitElement {
     if (this.rest(f)) return "var(--mut)";
     const h = this.hass, on = H.anyOn(h, f.ids);
     if (["bri", "white", "hue"].includes(f.id)) return on ? (this.e.o.lightColor ? H.lightColor(h, f.ids) : "var(--ye)") : "var(--mut)";
-    return { pos: "var(--bl)", tilt: "var(--bl)", temp: ((g) => (g?.reached ? "var(--gr)" : hvacColor(g ? g.mode : H.dom(f.ids[0]) === "climate" ? h.states[f.ids[0]]?.state : "")))(H.gauge(h, f.ids[0], this.val(f))), hum: "var(--te)", fan: on ? "var(--cy)" : "var(--mut)", vol: "var(--te)", num: "var(--bl)", lock: this.val(f) >= 1 ? "var(--re)" : "var(--gr)" }[f.id as string]!;
+    return { pos: "var(--bl)", tilt: "var(--bl)", temp: goalColor(h, f.ids[0], this.val(f)), hum: "var(--te)", fan: on ? "var(--cy)" : "var(--mut)", vol: "var(--te)", num: "var(--bl)", lock: this.val(f) >= 1 ? "var(--re)" : "var(--gr)" }[f.id as string]!;
   }
   private active(): Fn | undefined { return this._m?.fn ?? this.e.fn; }
   private temp(): string {
@@ -262,7 +262,7 @@ export class RondoCard extends LitElement {
     const gone = w === "temperature" ? (this.e.r.climate ? H.dead(h, this.e.r.climate) : this.temp() === "–") : !x.ids.length || x.ids.every((e) => H.dead(h, e));
     const mine = !!f && !!this._m && x.fns.some((q) => this.key(q) === this.key(f));
     if (w === "temperature" && !this.e.r.climate && !this.edit) return nothing; // Gemessenes steht im Text der Kachel, nicht als Knopf
-    if (w === "temperature") { v = this.temp(); const k = this.e.r.climate && h.states[this.e.r.climate], act = k?.attributes.hvac_action, m = k?.state; on = !!k && (act ? ["heating", "cooling", "drying", "preheating"].includes(act) : !["off", "unavailable", "unknown"].includes(m)); c = act === "cooling" ? "var(--cy)" : act === "drying" ? "var(--te)" : act ? "var(--or)" : hvacColor(m); if (mine && f?.id === "temp") { on = true; c = "var(--or)"; } if (show === "auto") show = b.icon || k ? "icon" : "value"; }
+    if (w === "temperature") { v = this.temp(); const k = this.e.r.climate && h.states[this.e.r.climate], act = k?.attributes.hvac_action, m = k?.state; on = !!k && (act ? ["heating", "cooling", "drying", "preheating"].includes(act) : !["off", "unavailable", "unknown"].includes(m)); c = act === "drying" ? "var(--te)" : k ? goalColor(h, this.e.r.climate!) : hvacColor(m); if (mine && f?.id === "temp") on = true; if (show === "auto") show = b.icon || k ? "icon" : "value"; }
     else if (w === "color") { on = f?.id === "white" || f?.id === "hue"; c = this.e.o.lightColor ? H.lightColor(h, x.ids) : "var(--ye)"; }
     else if (w === "motion") { const L = H.guarded(h, this.e.r), G = this.e.r.guards.length > 0; on = L || this.e.r.motion.some((e) => H.isOn(h, e)); free = G && !on; c = L ? "var(--re)" : "var(--gr)"; if (G) { v = L ? this.until() || t("Gesperrt") : t("Automatik aktiv"); name = t("Lichtsperre"); if (!b.icon) icon = LOCK[+L]; } }
     else if (["prev", "play", "next"].includes(w)) { on = w === "play" && H.player(h, id).playing; c = "var(--te)"; v = ""; }
@@ -271,7 +271,7 @@ export class RondoCard extends LitElement {
     else if (d === "light") { on = H.anyOn(h, x.ids); c = this.e.o.lightColor ? H.lightColor(h, x.ids) : "var(--ye)"; if (!b.icon && w !== "power") icon = mine && f!.id !== "bri" ? "mdi:palette" : lampIcon(h, x.ids, on); v = this.text({ id: "bri", ids: x.ids }); }
     else if (d === "cover") { on = x.ids.some((e) => H.coverPos(h, e) < 100) && !gone; v = this.text({ id: "pos", ids: x.ids }); if (H.moving(h, x.ids)) icon = H.canStop(h, x.ids) ? "mdi:stop" : icon; }
     else if (d === "sensor") { v = gone ? "–" : this.state(id); if (show === "auto") show = "value"; }
-    else if (id) { on = !["scene", "button", "input_button"].includes(d) && H.isOn(h, id); c = d === "lock" ? "var(--re)" : d === "climate" ? "var(--or)" : d === "fan" ? "var(--cy)" : d === "media_player" ? "var(--te)" : c; if (d === "lock" && !b.icon) icon = on ? "mdi:lock-open-variant" : "mdi:lock"; v = d === "climate" && H.attr(h, id).current_temperature !== undefined ? num(H.attr(h, id).current_temperature) + "°" : this.state(id); }
+    else if (id) { on = !["scene", "button", "input_button"].includes(d) && H.isOn(h, id); c = d === "lock" ? "var(--re)" : d === "climate" ? goalColor(h, id) : d === "fan" ? "var(--cy)" : d === "media_player" ? "var(--te)" : c; if (d === "lock" && !b.icon) icon = on ? "mdi:lock-open-variant" : "mdi:lock"; v = d === "climate" && H.attr(h, id).current_temperature !== undefined ? num(H.attr(h, id).current_temperature) + "°" : this.state(id); }
     if (w === "hvac" || w === "fanmode") {
       const st = h.states[id], hv = w === "hvac", cur = hv ? st?.state : st?.attributes.fan_mode, o: string[] = (hv ? st?.attributes.hvac_modes : st?.attributes.fan_modes) ?? [];
       return html`<button class="b ${hv && cur !== "off" && !gone ? "on" : ""} ${gone ? "gone" : ""} ${this.cls("buttons", i)}" style="--k:${named(b.color) ?? hvacColor(cur)}" data-part="buttons" data-i=${i} aria-haspopup="menu" aria-expanded="false" aria-label="${b.name ?? x.name}${cur ? ", " + this.modeName(id, hv ? "hvac_mode" : "fan_mode", cur) : ""}" ?disabled=${gone}
@@ -396,7 +396,7 @@ export class RondoCard extends LitElement {
   /** Ist und Soll als Balken, daneben stehen Minus und Plus. */
   private goal(f: Fn) {
     const g = H.gauge(this.hass, f.ids[0], this.val(f));
-    return html`<div class="s flat"><div class="fill" style="width:${g?.pct ?? 0}%;--c:${this.color(f)}"></div><span>${t(g?.reached ? "Solltemperatur erreicht" : "Solltemperatur")}</span><b>${this.text(f)}</b></div>`;
+    return html`<div class="s flat"><div class="fill" style="width:${g?.pct ?? 0}%;--c:${this.color(f)}"></div><span>${g?.reached ? t("Solltemperatur erreicht") : g ? `${t("noch")} ${num(g.gap)}°` : t("Solltemperatur")}</span><b>${this.text(f)}</b></div>`;
   }
   /** Raumkachel nach Tipp auf das Thermometer: Minus und Plus, bis sie von selbst zurückspringt. */
   private stepper(f: Fn) {
@@ -476,7 +476,7 @@ export class RondoCard extends LitElement {
     if (open) this.seen = true;
     const heat = f?.id === "temp", line = this.line(f), i = f && !heat && size !== "half" ? this.fns.push(f) - 1 : -1;
     return html`<div class="t ${!this.edit && !this.room && isBeside(c) ? "cur" : ""} ${open ? "open" : ""} ${grad ? "ongrad" : ""}" style="--c:${col}" @pointerdown=${ev.p} @click=${ev.c} @keydown=${ev.k} @contextmenu=${this.noMenu}>
-      <div class="r ${f && i >= 0 ? "can" : ""}">${f && (i >= 0 || (heat && size !== "half")) ? html`<div class="bgs ${H.dom(f.ids[0] ?? "") === "light" ? "lit" : ""} ${this.cls("slider")}" data-part="slider">${calm ? nothing : this.fill(f)}</div>` : nothing}
+      <div class="r ${f && i >= 0 ? "can" : ""}">${f && (i >= 0 || (heat && size !== "half")) ? html`<div class="bgs ${H.dom(f.ids[0] ?? "") === "light" ? "lit" : heat ? "goal" : ""} ${this.cls("slider")}" data-part="slider">${calm ? nothing : this.fill(f)}</div>` : nothing}
         ${sym}<button class="tx ${this._tight ? "tight" : ""} ${this.cls("name")}" data-z="tile" data-part="name" aria-expanded=${size === "row" && this.e.footer.length ? open : nothing}><b>${name}</b>${line ? html`<span>${line}</span>` : nothing}</button>
         ${i >= 0 ? html`<div class="a11y" data-fs=${i} role="slider" tabindex=${this.edit ? -1 : 0} aria-label="${name}: ${t(LABEL[f!.id])}" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${Math.round(this.pct(f!))} aria-valuetext=${this.text(f!)}></div>` : nothing}
         ${size !== "half" && (this.e.buttons.length || this.gaps) ? html`<div class="kn">${heat && this._m && !c.entity ? this.stepper(f!) : this.slots()}</div>` : nothing}
@@ -527,7 +527,7 @@ export class RondoCard extends LitElement {
     button:disabled,select:disabled{opacity:.55;cursor:default}.ask.flow{position:relative!important;height:var(--h);border-radius:var(--r)}
     .ctl{display:flex;gap:5px;align-items:center}.ctl .s{flex:1}.lamps{display:grid;gap:8px}
     .chips{display:flex;gap:7px;flex-wrap:wrap}.chip{height:36px;border-radius:min(18px,var(--r));padding:0 13px;box-shadow:inset 0 0 0 1.5px var(--line);font-size:13.5px;font-weight:560}.chip[aria-pressed=true]{background:color-mix(in srgb,var(--k) 30%,transparent);box-shadow:inset 0 0 0 1.5px var(--k)}
-    .lab{display:flex;justify-content:space-between;font-size:13px;padding:0 6px;color:var(--mut)}.lab b{color:var(--ink);font-weight:500;display:flex;gap:6px;align-items:center;--mdc-icon-size:17px}.heating ha-icon{color:var(--or)}.cooling ha-icon{color:var(--cy)}
+    .lab{display:flex;justify-content:space-between;font-size:13px;padding:0 6px;color:var(--mut)}.lab b{color:var(--ink);font-weight:500;display:flex;gap:6px;align-items:center;--mdc-icon-size:17px}.heating ha-icon{color:var(--re)}.cooling ha-icon{color:var(--bl)}
     :host([anim=full]) .open .heating ha-icon{animation:heat 1.8s ease-in-out infinite alternate}@keyframes heat{from{opacity:.45;transform:translateY(1.5px)}to{transform:translateY(-1.5px)}}
     .spin ha-icon,ha-icon.spin{animation:spin 2.4s linear infinite}@keyframes spin{to{transform:rotate(1turn)}}
     .ask{position:absolute!important;inset:0;display:flex;align-items:center;gap:9px;padding:0 7px;background:color-mix(in srgb,var(--re) 26%,var(--ask,#1d1e22));animation:in .18s;z-index:2}:host([look~=light]) .ask,:host([look~=glass-light]) .ask{--ask:#fff}@keyframes in{from{opacity:0}}

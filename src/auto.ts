@@ -1,6 +1,6 @@
 // Automatik: schlägt für jeden Raum und jedes Gerät genau das vor, was vorhanden ist.
 import { MAX_BUTTONS, expand, list, live, type Obj } from "./config.ts";
-import { player, isGuard, isOn, areaOf, attr, canStop, critical, dead, discover, dom, fnsOf, guarded, label, type Fn, type Hass, type Opt, powerOf, type Room } from "./ha.ts";
+import { player, isGuard, isOn, areaOf, attr, canStop, critical, dead, discover, dom, fnsOf, gauge, guarded, label, type Fn, type Hass, type Opt, powerOf, type Room } from "./ha.ts";
 import { t } from "./i18n.ts";
 import { lampIcon } from "./lamp.ts";
 import { canPlan, planFor } from "./plan.ts";
@@ -19,8 +19,11 @@ const guardIcon = (h: Hass, id: string) => (["switch", "input_boolean"].includes
 export const iconOf = (h: Hass, id: string): string => dom(id) === "light" ? lampIcon(h, [id]) : guardIcon(h, id) ?? attr(h, id).icon ?? h.entities?.[id]?.icon ?? (dom(id) === "cover" ? ({ blind: "mdi:blinds-horizontal", curtain: "mdi:curtains", garage: "mdi:garage", awning: "mdi:awning-outline", gate: "mdi:gate" } as Obj)[attr(h, id).device_class] ?? ICON.cover : dom(id) === "sensor" ? SENSOR[attr(h, id).device_class] ?? ICON.sensor : dom(id) === "binary_sensor" ? BIN[attr(h, id).device_class] ?? ICON.binary_sensor : ICON[dom(id)] ?? "mdi:shape");
 
 export const hvacIcon = (m?: string) => ({ off: "mdi:power", cool: "mdi:snowflake", heat: "mdi:fire", dry: "mdi:water-percent", fan_only: "mdi:fan", heat_cool: "mdi:autorenew", auto: "mdi:thermostat-auto" } as Obj)[m ?? ""] ?? "mdi:thermostat";
-export const hvacColor = (m?: string) => ({ cool: "#4fb7ff", heat: "var(--or)", dry: "var(--te)", fan_only: "#a0b4c8", heat_cool: "var(--pu)", auto: "var(--pu)" } as Obj)[m ?? ""] ?? "var(--or)";
+/** Heizen ist rot, Kühlen blau. Grün heißt überall: Solltemperatur erreicht. */
+export const hvacColor = (m?: string) => ({ cool: "var(--bl)", heat: "var(--re)", dry: "var(--te)", fan_only: "#a0b4c8", heat_cool: "var(--pu)", auto: "var(--pu)" } as Obj)[m ?? ""] ?? "var(--or)";
 
+/** Farbe nach dem Abstand zur Solltemperatur, ohne Ziel nach der Betriebsart. */
+export const goalColor = (h: Hass, id: string, target?: number) => { const g = gauge(h, id, target); return g?.reached ? "var(--gr)" : hvacColor(g ? g.mode : h.states[id]?.state); };
 /** Hauptgerät der Kachel: das Gerät selbst oder das, was der Raum zuerst hergibt. */
 export const primary = (c: Obj, r: Room): string[] => (c.entity ? [c.entity] : r.lights.length ? r.lights : r.covers.length ? r.covers : r.climate ? [r.climate] : []);
 

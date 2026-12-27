@@ -2,6 +2,7 @@
 import { LitElement, html, svg, css, nothing } from "lit";
 import { expand, live, type Obj } from "./config.ts";
 import * as H from "./ha.ts";
+import { goalColor } from "./auto.ts";
 import type { Hass } from "./ha.ts";
 import * as P from "./plan.ts";
 import type { Kind, Target } from "./plan.ts";
@@ -103,7 +104,7 @@ export class RondoTrade extends LitElement {
   }
   private spark(id: string, c: string) { const p = history.get(this.hass, id, 24); if (!p?.length) return html`<span></span>`; const v = p.map((q) => q[1]), lo = Math.min(...v), hi = Math.max(...v), a = p[0][0], w = p[p.length - 1][0] - a || 1, n = Math.max(1, Math.floor(p.length / 40)); return html`<svg width="70" height="26" viewBox="0 0 70 26" aria-hidden="true"><path d="M${p.filter((_, i) => i % n === 0 || i === p.length - 1).map((q) => `${(((q[0] - a) / w) * 70).toFixed(1)} ${(23 - ((q[1] - lo) / Math.max(0.6, hi - lo)) * 19).toFixed(1)}`).join("L")}" fill="none" style="stroke:${c}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`; }
   private heats(l: Target[]) {
-    const h = this.hass; return html`<div class="hz hd4"><span></span><span>${t("Raum")}</span><span>${t("24 Std.")}</span><span>${t("Ist")}</span><span>${t("Soll")}</span></div>${this.temps(l).map((x) => { const a = H.attr(h, x.id), g = x.set ? H.gauge(h, x.id) : undefined, off = x.set && !H.isOn(h, x.id), c = !x.set || off || H.dead(h, x.id) ? "var(--mut)" : g?.reached ? "var(--gr)" : g?.mode === "cool" ? "#4fb7ff" : "var(--or)", cur = x.set ? a.current_temperature : parseFloat(h.states[x.id].state);
+    const h = this.hass; return html`<div class="hz hd4"><span></span><span>${t("Raum")}</span><span>${t("24 Std.")}</span><span>${t("Ist")}</span><span>${t("Soll")}</span></div>${this.temps(l).map((x) => { const a = H.attr(h, x.id), g = x.set ? H.gauge(h, x.id) : undefined, off = x.set && !H.isOn(h, x.id), c = !x.set || off || H.dead(h, x.id) ? "var(--mut)" : goalColor(h, x.id), cur = x.set ? a.current_temperature : parseFloat(h.states[x.id].state);
       return html`<button class="hz" @click=${() => this.win(x.area ? { area: x.area } : { entity: x.id })} aria-label="${x.n}, ${num(cur)}°"><span class="xs" style="--c:${c}"><ha-icon .icon=${x.i}></ha-icon></span><span class="tx"><b>${x.n}</b><small>${!x.set ? t("nur Messung") : H.dead(h, x.id) ? t("Nicht erreichbar") : off ? t("Aus") : g?.reached ? t("am Ziel") : t(g?.mode === "cool" ? "kühlt" : "heizt")}</small></span>${this.spark(x.id, c)}<strong>${cur == null || isNaN(cur) ? "–" : `${num(cur)}°`}</strong><em style="color:${c}">${x.set && !off && a.temperature != null ? `${num(a.temperature)}°` : ""}</em></button>`; })}`;
   }
   /** Alle Räume in einem Diagramm. In der Legende lassen sie sich einzeln ausblenden. */
