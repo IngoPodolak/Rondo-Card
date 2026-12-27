@@ -275,11 +275,11 @@ async def test_car_that_reports_windows_as_text(house):
     entry.add_to_hass(house.hass)
     car = dr.async_get(house.hass).async_get_or_create(config_entry_id=entry.entry_id, identifiers={("test2", "car")}, name="Roadster")
     roof = er.async_get(house.hass).async_get_or_create("sensor", "test2", "roof", suggested_object_id="convertible_roof", config_entry=entry, device_id=car.id).entity_id
-    house.hass.states.async_set(roof, "closedsecured", {"device_class": "enum", "options": ["closed", "closedsecured", "open", "intermediate"]})
+    house.hass.states.async_set(roof, "closedsecured", {"device_class": "enum", "options": ["closedsecured", "opensecured"]})
     house.hass.states.async_set("weather.home", "rainy", {"temperature": 4.0, "supported_features": 3})
     await house.on("rain")
     assert house.now() == []
-    await house.put(roof, "open")
+    await house.put(roof, "opensecured")
     assert house.rondo.reminders.active[0]["text"][0] == "Roadster ist offen"
     await house.put(roof, "closedsecured")
     assert house.now() == []

@@ -50,7 +50,7 @@ KINDS = [
 ]
 WASTE = re.compile(r"abfall|abfuhr|müll|muell|waste|garbage|trash|bin.?collection", re.I)
 PANE = re.compile(r"window|fenster|sunroof|sun_roof|schiebedach|verdeck|cabrio|convertible", re.I)
-AJAR = {"open", "opened", "offen", "ajar", "intermediate", "partiallyopen"}
+AJAR = {"open", "opened", "offen", "ajar", "intermediate", "partiallyopen", "opensecured"}
 WET = {"rainy", "pouring", "lightning-rainy", "snowy-rainy", "hail"}
 VIN = re.compile(r"^[A-HJ-NPR-Z0-9]{17}$")
 SEEN = timedelta(minutes=5)
