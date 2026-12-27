@@ -23,7 +23,7 @@ export function merge(raw: Seen[]): Seen[] {
 }
 /** Kurzer Name für die fertigen Ansagen einer Klingel. */
 export function reply(x: string): string { return /right there|wait a moment|gleich da|moment/i.test(x) ? t("Komme gleich") : /package|parcel|paket/i.test(x) ? t("Bitte abstellen") : /wrong door|falsch/i.test(x) ? t("Falsche Tür") : /not (at )?home|nobody|niemand/i.test(x) ? t("Niemand da") : x; }
-const siblings = (h: Hass, id: string): string[] => { const d = h.entities?.[id]?.device_id; return d ? Object.keys(h.entities).filter((e) => h.entities[e].device_id === d && h.states[e]) : []; };
+const siblings = (h: Hass, id: string): string[] => { const d = h.entities?.[id]?.device_id; return d ? H.ofDev(h, d).map((e) => e.entity_id).filter((e) => h.states[e]) : []; };
 export interface Bell { sensors: string[]; replies?: string; lock?: string }
 /** Was zur Kamera gehört. Ein Schloss nimmt Rondo nur von selbst, wenn es im Raum genau eines gibt. */
 export function around(h: Hass, id: string, c: Obj): Bell {

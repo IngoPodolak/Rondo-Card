@@ -26,10 +26,22 @@ export const critical = (h: Hass, id: string) => ["lock", "alarm_control_panel"]
 const byDev = new WeakMap<object, Map<string, any[]>>(), byDom = new WeakMap<object, Map<string, string[]>>();
 const group = <T>(l: T[], k: (x: T) => string) => { const m = new Map<string, T[]>(); for (const x of l) { const i = k(x), g = m.get(i); if (g) g.push(x); else m.set(i, [x]); } return m; };
 export function ofDev(h: Hass, dev?: string | null): any[] { if (!dev || !h.entities) return []; let m = byDev.get(h.entities); if (!m) byDev.set(h.entities, (m = group(Object.values<any>(h.entities), (e) => e.device_id))); return m.get(dev) ?? []; }
-export function ofDom(h: Hass, d: string): string[] { let m = byDom.get(h.states); if (!m) byDom.set(h.states, (m = group(Object.keys(h.states), dom))); return m.get(d) ?? []; }
+/** Alle Entitäten. Solange keine dazukommt oder wegfällt, bleibt es dieselbe Liste, und alles daraus Abgeleitete gilt weiter. */
+const listOf = new WeakMap<object, string[]>(); let lastIds: string[] = [];
+export function idsOf(h: Hass): string[] {
+  let l = listOf.get(h.states); if (l) return l; l = Object.keys(h.states); if (l.length === lastIds.length && l.every((x, i) => x === lastIds[i])) l = lastIds; else if (!h.demo) lastIds = l;
+  listOf.set(h.states, l); return l;
+}
+export function ofDom(h: Hass, d: string): string[] { const l = idsOf(h); let m = byDom.get(l); if (!m) byDom.set(l, (m = group(l, dom))); return m.get(d) ?? []; }
+/** Alle Entitäten eines Raums. */
+let byArea: { l?: object; e?: object; d?: object; m: Map<string, string[]> } = { m: new Map() };
+export function ofArea(h: Hass, area: string): string[] {
+  const l = idsOf(h); if (byArea.l !== l || byArea.e !== h.entities || byArea.d !== h.devices) byArea = { l, e: h.entities, d: h.devices, m: group(l, (id) => areaOf(h, id) ?? "") };
+  return byArea.m.get(area) ?? [];
+}
 /** Was sich zwischen zwei Ständen geändert hat. Alle Kacheln fragen dasselbe, gerechnet wird einmal. */
 let pair: { a?: object; b?: object; l: string[] } = { l: [] };
-export function changed(a: Hass, b: Hass): string[] { if (pair.a !== a.states || pair.b !== b.states) { const l: string[] = []; for (const id in b.states) if (a.states[id] !== b.states[id]) l.push(id); for (const id in a.states) if (!(id in b.states)) l.push(id); pair = { a: a.states, b: b.states, l }; } return pair.l; }
+export function changed(a: Hass, b: Hass): string[] { if (pair.a !== a.states || pair.b !== b.states) { const l: string[] = [], A = idsOf(a), B = idsOf(b), x = a.states, y = b.states; for (const id of B) if (x[id] !== y[id]) l.push(id); if (A !== B) for (const id of A) if (!(id in y)) l.push(id); pair = { a: a.states, b: b.states, l }; } return pair.l; }
 
 /** Lampen an Haushaltsgeräten, Uhren oder Kameras sind keine Raumbeleuchtung. */
 export function gadget(h: Hass, id: string) {
@@ -97,12 +109,12 @@ export const thermostats = (h: Hass): Record<string, Obj> => Object.fromEntries(
 const cache = new WeakMap<object, Map<string, Room>>();
 /** Was es in diesem Raum oder an diesem Gerät gibt. Nichts davon wird vorausgesetzt. */
 export function discover(h: Hass, c: Obj): Room {
-  const key = JSON.stringify([c.area, c.entity, c.lights, c.climate, c.extra, c.hide, c.guard, c.guard_on, !c.entity && JSON.stringify((h.demo ? h.thermostats : live.thermostats)?.[c.area]), Object.keys(h.states).length]), at = h.entities ?? h.states;
+  const key = JSON.stringify([c.area, c.entity, c.lights, c.climate, c.extra, c.hide, c.guard, c.guard_on, !c.entity && JSON.stringify((h.demo ? h.thermostats : live.thermostats)?.[c.area]), idsOf(h).length]), at = h.entities ?? h.states;
   let m = cache.get(at); if (!m) cache.set(at, (m = new Map()));
   const hit = m.get(key); if (hit) return hit;
   let all: string[];
   if (c.entity) all = [c.entity];
-  else all = c.area ? Object.keys(h.states).filter((id) => areaOf(h, id) === c.area && !h.entities?.[id]?.hidden && !h.entities?.[id]?.entity_category) : [];
+  else all = c.area ? ofArea(h, c.area).filter((id) => !h.entities?.[id]?.hidden && !h.entities?.[id]?.entity_category) : [];
   // Zusätzlich zugeordnete Geräte, die in Home Assistant keinen oder einen anderen Raum haben
   const extra: string[] = c.entity ? [] : (c.extra ?? []).filter((id: string) => h.states[id]); all = [...all, ...extra.filter((id) => !all.includes(id))];
   if (!c.entity) { const twin = cloudTwins(h, all); all = all.filter((id) => !c.hide?.includes(id) && (extra.includes(id) || !twin.has(devOf(h, id)))); }

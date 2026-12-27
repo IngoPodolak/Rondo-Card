@@ -10,6 +10,8 @@ export const BASE: Obj = {
 const OLD = { standard: "dark", glass: "frosted" };
 export type Scope = "user" | "system";
 class Settings extends EventTarget {
+  /** Zählt jede Änderung, damit Kacheln wissen, ob ihre Farbwelt noch stimmt. */
+  turn = 0;
   data: Record<Scope, Obj> = { user: {}, system: {} };
   hc?: Obj; ready = false; private conn: any; anim = "full";
   constructor() { super(); try { this.anim = localStorage.getItem("rondo-anim") || "full"; } catch { /* gesperrt */ } }
@@ -28,7 +30,7 @@ class Settings extends EventTarget {
   ping() {
     // „Für alle“ gewähltes Design ist die Vorgabe sämtlicher eigenen Karten, bis jemand selbst wählt
     const a = this.all, s = (OLD as Obj)[a.style] ?? a.style; HA_DESIGN.fallback(s && s !== "auto" ? { style: s === "frosted" && a.glass === "light" ? "frosted_light" : s, transparency: a.transparency ?? 55, blur: a.blur ?? 18 } : undefined);
-    this.dispatchEvent(new Event("change")); }
+    this.turn++; this.dispatchEvent(new Event("change")); }
   get all(): Obj { return { ...BASE, ...this.data.system, ...this.data.user }; }
   get opt(): Opt { return this.all as unknown as Opt; }
   /** Wert, der ohne eigene Angabe gelten würde. */
@@ -85,7 +87,11 @@ function inkDark(el: Element, or: boolean): boolean {
 }
 const bent = new WeakMap<HTMLElement, () => void>();
 /** Farbwelt an ein Element schreiben: Stil, Ecken, Animation, Glaswerte. */
+const worn = new WeakMap<Element, { n: number; th: any; at: number }>();
 export function applyLook(el: HTMLElement, h: Hass) {
+  // Das Design zu ermitteln ist teuer und ändert sich selten: höchstens alle paar Sekunden nachsehen
+  const w = worn.get(el), now = Date.now(); if (w && w.n === settings.turn && w.th === h.themes && now - w.at < 8000 && el.hasAttribute("look")) return;
+  if (el.isConnected) worn.set(el, { n: settings.turn, th: h.themes, at: now + Math.random() * 4000 }); else worn.delete(el);
   const s = settings.all, l = settings.look, dark = h.themes?.darkMode !== false, G = ["glass", "liquid", "glow"].includes(l.style), bright = l.style === "liquid" ? false : G ? l.light ?? (s.glass === "auto" ? brightBg(el) ?? !dark : s.glass === "light") : false;
   const black = l.style === "oled" || l.style === "mirror", ink = l.style === "theme" && inkDark(el, !dark), g = bright ? "glass-light" : "glass"; el.toggleAttribute("frost", !black && l.style !== "theme" && l.style !== "glass");
   el.setAttribute("look", G ? (l.style === "glass" ? g : `${g} ${l.style}`) : l.style === "theme" ? (ink ? "theme light" : "theme") : l.style === "mirror" ? "oled mirror" : l.style === "light" ? "light" : l.style === "oled" ? "oled" : l.style === "standard" && s.style === "auto" ? "standard" : dark ? "standard" : "light");
@@ -97,4 +103,5 @@ export function applyLook(el: HTMLElement, h: Hass) {
   if (el.shadowRoot && (lq || bent.has(el))) { if (!bent.has(el)) bent.set(el, HA_DESIGN.lens(el.shadowRoot, ".t,.mini", () => settings.look.style === "liquid")); bent.get(el)!(); }
 }
 // Der Umschalter wirkt sofort, auch in der Vorschau
-globalThis.addEventListener?.("ha-design", () => { inks = new WeakMap(); settings.ping(); });
+let after: any; const fresh = () => { inks = new WeakMap(); settings.ping(); };
+globalThis.addEventListener?.("ha-design", () => { fresh(); /* Die Ansicht wird bis zu 1,3 Sekunden später fertig eingefärbt */ clearTimeout(after); after = setTimeout(fresh, 1500); });

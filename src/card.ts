@@ -55,17 +55,27 @@ export class RondoCard extends LitElement {
     if (this.force) { this.force = false; return true; }
     // Freie Fenster sind auf der Seite unsichtbar, ihre Auslöser prüft die Zeile darüber
     if (this._c?.kind === "window" && !this.edit && this.hasUpdated && ch.size === 1 && ch.has("hass")) return false;
-    if (KINDS.includes(this._c?.kind) || this._c?.demo || this._c?.floor) return true;
+    // Hüllen reichen neue Zustände nur weiter, ob etwas zu zeichnen ist, weiß der Baustein darin
+    if (this.pass(ch)) return false;
+    if ((KINDS.includes(this._c?.kind) && this._c?.kind !== "section") || this._c?.demo || this._c?.floor) return true;
     if (ch.size !== 1 || !ch.has("hass")) return true;
     const o = ch.get("hass"), h = this.hass;
     return !o || o.locale !== h.locale || o.themes !== h.themes || o.entities !== h.entities || o.areas !== h.areas || this.ids.some((id) => o.states[id] !== h.states[id]);
   }
+  private pass(ch: Map<string, any>): boolean {
+    const o = ch.get("hass"), h = this.hass, c = this._c; if (!this.hasUpdated || ch.size !== 1 || !o || !h || !c || c.demo || h.demo || !(KINDS.includes(c.kind) || c.floor)) return false;
+    if ((["locale", "themes", "entities", "devices", "areas", "floors"] as const).some((k) => o[k] !== h[k])) return false;
+    const el = this.renderRoot.firstElementChild as any; if (!el?.localName.startsWith("rondo-") || el.localName === "rondo-card") return false; el.hass = h; return true;
+  }
+  /** Dieselbe Einstellung bleibt dasselbe Objekt, sonst hielte der Baustein sie für geändert. */
+  private mc?: { c: Obj; r: any; o: Obj };
+  private get mediaCfg(): Obj { const c = this._c!, r = this.room; if (this.mc?.c !== c || this.mc?.r !== r) this.mc = { c, r, o: { ...c, room: r } }; return this.mc!.o; }
   willUpdate(ch: Map<string, any>) {
     const h = this.hass; if (!h || !this._c) return;
     settings.connect(h); setLang(h);
     if (ch.has("_c")) { this._tight = 0; if (ch.get("_c")?.entity !== this._c.entity || ch.get("_c")?.area !== this._c.area) this._m = undefined; }
     const s = settings.all;
-    if (!this.e || !KINDS.includes(this._c.kind) || ch.has("_c")) { this.e = effective(h, this._c, s); this.ids = tracked(h, this._c, this.e); }
+    if (!this.e || !KINDS.includes(this._c.kind) || this._c.kind === "section" || ch.has("_c")) { this.e = effective(h, this._c, s); this.ids = tracked(h, this._c, this.e); }
     applyLook(this, h);
   }
   /** Reicht der Platz für den Namen nicht, weicht erst die zweite Zeile, dann der Temperaturknopf. */
@@ -460,7 +470,7 @@ export class RondoCard extends LitElement {
     if (c.entity && H.dom(c.entity) === "weather" && !c.kind) return html`<rondo-weather .hass=${h} .config=${c} ?edit=${this.edit} .expanded=${this.expanded}></rondo-weather>`;
     if (c.entity && H.dom(c.entity) === "calendar" && !c.kind) return html`<rondo-calendar .hass=${h} .config=${c} ?edit=${this.edit} .expanded=${this.expanded}></rondo-calendar>`;
     if (c.kind === "alerts" || c.kind === "energy" || (!c.kind && c.entity && ["camera", "select", "input_select"].includes(H.dom(c.entity)) && !c.buttons && (c.size ?? "row") === "row")) return house();
-    if (c.kind === "playing" || this.plainMedia) return html`<rondo-media .hass=${h} .config=${{ ...c, room: this.room }} ?edit=${this.edit} ?preview=${this.preview} .expanded=${this.expanded}></rondo-media>`;
+    if (c.kind === "playing" || this.plainMedia) return html`<rondo-media .hass=${h} .config=${this.mediaCfg} ?edit=${this.edit} ?preview=${this.preview} .expanded=${this.expanded}></rondo-media>`;
     if (c.kind === "car") return html`<rondo-car .hass=${h} .config=${c} ?edit=${this.edit} .expanded=${this.expanded}></rondo-car>`;
     if (c.kind === "cam") return html`<rondo-cam .hass=${h} .config=${c} ?edit=${this.edit} .expanded=${this.expanded}></rondo-cam>`;
     if (c.kind === "sun") return html`<rondo-sun .hass=${h} .config=${c}></rondo-sun>`;
