@@ -13,7 +13,7 @@ def clock(freezer):
 
 
 @pytest.fixture(autouse=True)
-def _custom(clock, enable_custom_integrations):
+def _custom(clock, recorder_db_url, enable_custom_integrations):
     """The test tools bring a folder of the same name, ours joins it."""
     import custom_components  # noqa: PLC0415
 

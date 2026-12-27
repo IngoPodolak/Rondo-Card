@@ -1,16 +1,16 @@
-// Wer oder was hat geschaltet? Aus dem Logbuch von Home Assistant und aus dem Gedächtnis der Rondo-Integration.
+// Wer oder was hat geschaltet? Aus dem Logbuch von Home Assistant und aus dessen Datenbank, die die Rondo-Integration liest.
 import { live } from "./config.ts";
 import * as H from "./ha.ts";
 import type { Hass } from "./ha.ts";
 import { t } from "./i18n.ts";
 import { settings } from "./settings.ts";
 export type Kind = "user" | "motion" | "time" | "sun" | "plan" | "auto" | "script" | "voice" | "therm" | "window" | "device";
-export interface Cause { t: number; id: string; s: string; v?: number; k: Kind; n: string; /** Kürzel eines Menschen */ i?: string; guess?: boolean }
+export interface Cause { t: number; id: string; s: string; v?: number; k: Kind; n: string; /** Kürzel eines Menschen */ i?: string; guess?: boolean; /** Helligkeit oder Farbe geändert */ c?: boolean }
 export const LOOK: Record<Kind, [string, string, string]> = { user: ["mdi:account", "var(--ink)", "Jemand"], motion: ["mdi:motion-sensor", "var(--gr)", "Bewegung"], time: ["mdi:clock-outline", "var(--bl)", "Uhrzeit"], sun: ["mdi:weather-sunset", "var(--ye)", "Sonnenstand"], plan: ["mdi:calendar-clock", "var(--bl)", "Zeitplan"], auto: ["mdi:robot", "var(--pu)", "Automatisierung"], script: ["mdi:script-text", "var(--pu)", "Skript"], voice: ["mdi:microphone", "var(--te)", "Sprachbefehl"], therm: ["mdi:thermostat", "var(--or)", "Raumthermostat"], window: ["mdi:window-open-variant", "var(--re)", "Fenster oder Tür"], device: ["mdi:gesture-tap-button", "#a9adb6", "Taster oder Gerät selbst"] };
 /** „Anna Beispiel“ wird AB, „Max“ wird MA. */
 export const initials = (n: string) => { const w = n.trim().split(/[\s._-]+/).filter(Boolean); return ((w.length > 1 ? w[0][0] + w[w.length - 1][0] : (w[0] ?? "?").slice(0, 2)) || "?").toUpperCase(); };
 const who = (h: Hass, id: string) => { const p = H.ofDom(h, "person").find((x) => H.attr(h, x).user_id === id); return p ? H.label(h, p) : h.user?.id === id ? h.user.name : undefined; };
-/** Auslöser aus dem, was Home Assistant oder Rondo dazu gespeichert hat. */
+/** Auslöser aus dem, was Home Assistant dazu gespeichert hat. */
 export function classify(h: Hass, x: { user?: string; domain?: string; entity?: string; name?: string; source?: string }): Pick<Cause, "k" | "n" | "i"> {
   const src = (x.source ?? "").toLowerCase(), named = (k: Kind) => ({ k, n: x.name ? `${t(LOOK[k][2])} (${x.name})` : t(LOOK[k][2]) });
   if (x.user) { const n = who(h, x.user); return n ? { k: "user", n, i: initials(n) } : { k: "user", n: t("Anderer Benutzer") }; }
@@ -31,7 +31,7 @@ export function fromLogbook(h: Hass, l: any[]): Cause[] {
   }
   return out;
 }
-export const fromOwn = (h: Hass, id: string, l: any[]): Cause[] => l.map((c) => ({ t: c.t * 1000, id, s: c.s, v: c.v, ...classify(h, { user: c.u, domain: c.k === "user" ? undefined : c.k, entity: c.e, name: c.n, source: c.by }) }));
+export const fromOwn = (h: Hass, id: string, l: any[]): Cause[] => l.map((c) => ({ t: c.t * 1000, id, s: c.s, v: c.v, c: c.c, ...classify(h, { user: c.u, domain: c.k === "user" ? undefined : c.k, entity: c.e, name: c.n, source: c.by }) }));
 /** Mehrere Meldungen derselben Schaltung zählen einmal. Eine Gruppe und ihre Lampen melden sich fast gleichzeitig. */
 export function join(l: Cause[]): Cause[] {
   const out: Cause[] = []; for (const c of [...l].sort((a, b) => a.t - b.t)) {
@@ -42,16 +42,20 @@ export function join(l: Cause[]): Cause[] {
   // Kurzes Aus und wieder An in derselben Sekunde ist nur der neu gestartete Melder
   return out.filter((c, i) => !(c.k === "device" && [out[i + 1], out[i - 1]].some((q) => q && q.id === c.id && q.k === "device" && q.s !== c.s && Math.abs(q.t - c.t) < 2500 && H.dom(c.id) === "light")));
 }
-/** Leuchten schalten oft direkt über einen Melder, ohne dass Home Assistant davon weiß. Ging kurz davor ein Melder im Raum an, war es vermutlich er. */
-export const infer = (l: Cause[], moves: [number, number][]): Cause[] => l.map((c) => {
-  if (c.k !== "device") return c; if (c.s === "on") return moves.some(([a]) => c.t - a > -1500 && c.t - a < 5000) ? { ...c, k: "motion" as Kind, n: t("vermutlich Bewegung"), guess: true } : c;
+type Span = [number, number];
+/** Leuchten schalten oft direkt über einen Melder, ohne dass Home Assistant davon weiß. Hat der Melder ein eigenes Lichtobjekt, steht es fest.
+ *  Sonst entscheidet die Präsenz: Ging kurz davor ein Melder im Raum an, war es vermutlich er. Solange das Licht gesperrt ist, war es nie der Melder. */
+export const infer = (l: Cause[], moves: Span[], relays: Span[] = [], locked: Span[] = []): Cause[] => l.map((c) => {
+  if (c.k !== "device" || locked.some(([a, b]) => a <= c.t && c.t < b)) return c; const y = c.s === "on", as = (n: string, guess?: boolean): Cause => ({ ...c, k: "motion", n: t(n), ...(guess ? { guess } : {}) });
+  if (relays.length) return relays.some(([a, b]) => Math.abs(c.t - (y ? a : b)) < 3000) ? as(y ? "Bewegung" : "Melder, keine Bewegung mehr") : c;
+  if (y) return moves.some(([a]) => c.t - a > -1500 && c.t - a < 5000) ? as("vermutlich Bewegung", true) : c;
   // Nachlaufzeit: Der Melder ist seit kurzem still, dann geht das Licht aus
-  return c.s === "off" && !moves.some(([a, b]) => a <= c.t && b > c.t) && moves.some(([, b]) => c.t - b >= 2e4 && c.t - b <= 3e5) ? { ...c, k: "motion" as Kind, n: t("vermutlich Melder, keine Bewegung mehr"), guess: true } : c;
+  return c.s === "off" && !moves.some(([a, b]) => a <= c.t && b > c.t) && moves.some(([, b]) => c.t - b >= 2e4 && c.t - b <= 3e5) ? as("vermutlich Melder, keine Bewegung mehr", true) : c;
 });
 /** Erfundene Auslöser für das Demohaus, passend zu dessen Verläufen. */
 function sample(h: Hass, id: string, hours: number): Cause[] {
   const d = H.dom(id), seed = [...id].reduce((x, c) => x + c.charCodeAt(0), 0) % 7, out: Cause[] = [], P = (k: Kind, n = t(LOOK[k][2])) => ({ k, n, ...(k === "user" ? { i: initials(n) } : {}) }), max = P("user", "Max Muster"), anna = P("user", "Anna Beispiel");
-  for (let day = Math.ceil(hours / 24); day >= 0; day--) { const at = (x: number) => { const q = new Date(); q.setHours(0, 0, 0, 0); return +q - day * 864e5 + x * 36e5; }, E: [number, string, number | undefined, any][] = d === "cover" ? [[7, "open", 100, P("plan")], [17.5, "closed", 0, P("sun")]] : d === "climate" ? [[6.5, "heat", 22, P("plan")], [8.2, "heat", 20, P("time")], [17 + seed / 4, "heat", 22, anna], [22.5, "heat", 20, P("plan")]] : [[6.5, "on", 204, P("motion")], [8.2, "off", undefined, max], [17 + seed / 4, "on", 255, seed % 2 ? anna : P("sun")], [22.5, "off", undefined, P("device")]]; for (const [x, s, v, w] of E) if (at(x) < Date.now() && at(x) > Date.now() - hours * 36e5) out.push({ t: at(x), id, s, v, ...w }); }
+  for (let day = Math.ceil(hours / 24); day >= 0; day--) { const at = (x: number) => { const q = new Date(); q.setHours(0, 0, 0, 0); return +q - day * 864e5 + x * 36e5; }, E: [number, string, number | undefined, any][] = d === "cover" ? [[7, "open", 100, P("plan")], [17.5, "closed", 0, P("sun")]] : d === "climate" ? [[6.5, "heat", 22, P("plan")], [8.2, "heat", 20, P("time")], [17 + seed / 4, "heat", 22, anna], [22.5, "heat", 20, P("plan")]] : [[6.5, "on", undefined, P("motion")], [8.2, "off", undefined, max], [17 + seed / 4, "on", undefined, seed % 2 ? anna : P("sun")], [22.5, "off", undefined, P("device")]]; for (const [x, s, v, w] of E) if (at(x) < Date.now() && at(x) > Date.now() - hours * 36e5) out.push({ t: at(x), id, s, v, ...w }); }
   return out;
 }
 class Causes extends EventTarget {
@@ -61,14 +65,15 @@ class Causes extends EventTarget {
     const k = `${own.join()}|${hours}`, x = this.m.get(k); if (!x || Date.now() - x.at > 6e4) { this.m.set(k, { at: Date.now(), l: x?.l }); this.load(h, own, hours, k); } return x?.l ?? [];
   }
   private async load(h: Hass, ids: string[], hours: number, k: string) {
-    const from = Date.now() - hours * 36e5, mine = live.server ? await h.callWS({ type: "rondo/causes", entity_ids: ids, start: from / 1000 }).catch(() => undefined) : undefined, since = mine ? mine.since * 1000 : Infinity;
-    let old: Cause[] = []; if (from < since) { const r = await h.callWS({ type: "logbook/get_events", start_time: new Date(from).toISOString(), ...(since < Date.now() ? { end_time: new Date(Math.max(from + 1000, since)).toISOString() } : {}), entity_ids: ids }).catch(() => []); old = fromLogbook(h, r ?? []); }
-    this.m.set(k, { at: Date.now(), l: join([...old, ...Object.entries<any[]>(mine?.changes ?? {}).flatMap(([id, l]) => fromOwn(h, id, l))]) }); if (this.m.size > 40) this.m.delete(this.m.keys().next().value!); this.dispatchEvent(new Event("change"));
+    // Das Logbuch kennt nur Wechsel des Zustands, die Datenbank auch neue Werte. Ohne Integration bleibt das Logbuch.
+    const from = Date.now() - hours * 36e5, own = live.server ? await h.callWS({ type: "rondo/causes", entity_ids: ids, start: from / 1000 }).catch(() => undefined) : undefined;
+    const l = own ? Object.entries<any[]>(own.changes).flatMap(([id, x]) => fromOwn(h, id, x)) : fromLogbook(h, (await h.callWS({ type: "logbook/get_events", start_time: new Date(from).toISOString(), entity_ids: ids }).catch(() => [])) ?? []);
+    this.m.set(k, { at: Date.now(), l: join(l) }); if (this.m.size > 40) this.m.delete(this.m.keys().next().value!); this.dispatchEvent(new Event("change"));
   }
 }
 export const causes: Causes = ((globalThis as any).__rondoCauses ??= new Causes());
 /** Was geändert wurde, in Worten. */
 export function what(h: Hass, c: Cause, name = ""): string {
-  const d = H.dom(c.id), w = d === "cover" ? (c.v !== undefined ? (settings.all.cover === "open" ? `${Math.round(c.v)} % ${t("offen")}` : `${Math.round(100 - c.v)} % ${t("zu")}`) : ["closed", "closing"].includes(c.s) ? t("Zu") : t("Auf")) : d === "climate" ? (c.s === "off" ? t("Aus") : c.v !== undefined ? `${t("Soll")} ${String(c.v).replace(".", ",")}°` : h.formatEntityState?.(h.states[c.id], c.s) ?? c.s) : d === "light" ? (c.s === "off" ? t("Aus") : c.v != null ? `${Math.max(1, Math.round((c.v / 255) * 100))} %` : t("An")) : c.s === "on" ? t("An") : c.s === "off" ? t("Aus") : h.formatEntityState?.(h.states[c.id], c.s) ?? c.s;
+  const d = H.dom(c.id), w = d === "cover" ? (c.v !== undefined ? (settings.all.cover === "open" ? `${Math.round(c.v)} % ${t("offen")}` : `${Math.round(100 - c.v)} % ${t("zu")}`) : ["closed", "closing"].includes(c.s) ? t("Zu") : t("Auf")) : d === "climate" ? (c.s === "off" ? t("Aus") : c.v !== undefined ? `${t("Soll")} ${String(c.v).replace(".", ",")}°` : h.formatEntityState?.(h.states[c.id], c.s) ?? c.s) : d === "light" ? t(c.s === "off" ? "Aus" : c.c ? "Helligkeit oder Farbe" : "An") : c.s === "on" ? t("An") : c.s === "off" ? t("Aus") : h.formatEntityState?.(h.states[c.id], c.s) ?? c.s;
   return name ? `${name} ${w}` : w;
 }

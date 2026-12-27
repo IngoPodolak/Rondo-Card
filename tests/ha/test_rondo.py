@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed, async_mock_service
+from pytest_homeassistant_custom_component.components.recorder.common import async_wait_recording_done
 
 from homeassistant.core import Context
 from homeassistant.helpers.storage import Store
@@ -378,14 +379,16 @@ async def test_detector_lock(home):
 
 
 async def causes(home, *ids):
+    await async_wait_recording_done(home.hass)
     return (await home.send("causes", entity_ids=list(ids)))["result"]["changes"]
 
 
-async def test_causes_of_changed_values(home, hass_admin_user):
+async def test_causes_of_changed_values(recorder_mock, home, hass_admin_user):
     hass, user = home.hass, Context(user_id=hass_admin_user.id)
     await hass.services.async_call("climate", "set_temperature", {"entity_id": RAD, "temperature": 23}, blocking=True, context=user)
     auto = Context()
     hass.bus.async_fire("automation_triggered", {"name": "Evening", "entity_id": "automation.evening", "source": "state of binary_sensor.motion"}, context=auto)
+    hass.bus.async_fire("script_started", {"name": "Cosy", "entity_id": "script.cosy"}, context=auto)
     await hass.services.async_call("light", "turn_on", {"entity_id": LAMP}, blocking=True, context=Context(parent_id=auto.id))
     hass.states.async_set(COV, "closed", {"supported_features": 15, "current_position": 0})
     await hass.async_block_till_done()
@@ -394,10 +397,10 @@ async def test_causes_of_changed_values(home, hass_admin_user):
     assert [(c["k"], c["e"], c["n"], c["by"], c["s"]) for c in got[LAMP]] == [
         ("automation", "automation.evening", "Evening", "state of binary_sensor.motion", "on")
     ]
-    assert "k" not in got[COV][0]
+    assert len(got[COV]) == 1 and "k" not in got[COV][0]
 
 
-async def test_causes_join_steps_and_skip_gaps(home):
+async def test_causes_join_steps_and_skip_gaps(recorder_mock, home):
     hass = home.hass
     for position in (80, 60, 40):
         hass.states.async_set(COV, "open", {"current_position": position})
@@ -409,12 +412,35 @@ async def test_causes_join_steps_and_skip_gaps(home):
     assert got[LAMP] == []
 
 
-async def test_causes_know_the_schedule_and_survive_a_restart(home):
+async def test_causes_know_the_schedule_and_keep_nothing(recorder_mock, home, hass_storage):
     await home.send("plans", save=[plan("cover", [COV], [{"t": 420, "v": 100}, {"t": 1080, "v": 0}])])
     await home.go(at(21, 18, 5))
     assert [c["k"] for c in (await causes(home, COV))[COV]] == ["plan"]
     assert await home.hass.config_entries.async_reload(home.entry.entry_id)
     await home.hass.async_block_till_done()
     assert [c["k"] for c in (await causes(home, COV))[COV]] == ["plan"]
-    await home.go(at(31, 18, 10))
-    assert len(home.entry.runtime_data.causes.content()["changes"][COV]) <= 21
+    assert "rondo.causes" not in hass_storage
+
+
+async def test_causes_do_not_blame_people_for_the_device(recorder_mock, home, hass_admin_user):
+    hass, user = home.hass, Context(user_id=hass_admin_user.id)
+    await hass.services.async_call("climate", "set_temperature", {"entity_id": RAD, "temperature": 23}, blocking=True, context=user)
+    home.freezer.tick(30)
+    hass.states.async_set(RAD, "heat", {**HEAT, "temperature": 21})
+    await hass.async_block_till_done()
+    assert [(c.get("k"), c["v"]) for c in (await causes(home, RAD))[RAD]] == [("user", 23), (None, 21)]
+
+
+async def test_causes_of_a_new_brightness(recorder_mock, home, hass_admin_user):
+    hass = home.hass
+    hass.states.async_set(LAMP, "on", {"mark": 1})
+    home.freezer.tick(300)
+    hass.states.async_set(LAMP, "on", {"mark": 2})  # Reported by the lamp, nobody asked for it
+    home.freezer.tick(300)
+    hass.states.async_set(LAMP, "on", {"mark": 3}, context=Context(user_id=hass_admin_user.id))
+    await hass.async_block_till_done()
+    assert [(c.get("k"), c["s"], c.get("c")) for c in (await causes(home, LAMP))[LAMP]] == [(None, "on", None), ("user", "on", True)]
+
+
+async def test_causes_without_a_database(home):
+    assert (await home.send("causes", entity_ids=[LAMP]))["error"]["code"] == "not_found"

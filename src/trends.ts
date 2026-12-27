@@ -11,7 +11,7 @@ import { thin } from "./history.ts";
 import { hourly, prices } from "./prices.ts";
 import { causes, infer, LOOK, what, type Cause } from "./cause.ts";
 import type { Pt } from "./chart.ts";
-import { span, type Lane, type Line, type Mark, type Trend } from "./trend.ts";
+import { type Lane, type Line, type Mark, type Trend } from "./trend.ts";
 const HOUR = 36e5, WARM = ["var(--bl)", "var(--gr)", "var(--ye)", "var(--or)"], PAL = ["var(--or)", "var(--pu)", "var(--te)", "var(--bl)", "var(--gr)", "var(--ye)", "var(--re)", "var(--cy)"], GONE = ["unavailable", "unknown"];
 export interface Row { t: number; s: string; a: Obj }
 type Rows = Record<string, Row[]>;
@@ -45,18 +45,20 @@ const heats = (r: Row) => { const a = r.a, act = a.hvac_action; return act ? ["h
 const on = (r: Row) => r.s === "on", mark = (h: Hass, c: Cause, x: Partial<Mark>, name = ""): Mark => ({ t: c.t, c: LOOK[c.k][1], icon: LOOK[c.k][0], i: c.i, what: what(h, c, name), who: c.n, guess: c.guess, ...x });
 const unit = (h: Hass, id: string) => String(H.attr(h, id).unit_of_measurement ?? ""), stat = (h: Hass, id?: string) => !!id && H.dom(id) === "sensor" && !!H.attr(h, id).state_class;
 const degree = (h: Hass) => h.config?.unit_system?.temperature ?? "°C";
+/** Melder eines Raums: Präsenz, eigenes Lichtobjekt und Sperre gehören zusammen. */
+const detectors = (r: H.Room) => ({ ids: [...r.motion, ...r.relays, ...r.guards], solve: (C: Cause[], R: Rows, to: number) => { const S = (l: string[], ok = on) => l.flatMap((id) => spans(R[id] ?? [], ok, to)); return infer(C, S(r.motion), S(r.relays), S(r.guards, (x) => x.s === (r.inv ? "off" : "on"))); } });
 /** Was für einen Raum, ein Gerät oder mehrere gezeigt wird. `long`: auch 30 Tage sind möglich. */
 export interface Plan { ids: string[]; long: boolean; make(r: Rows, from: number, to: number, C: Cause[]): Trend }
 export function planOf(h: Hass, c: Obj): Plan | undefined {
   if (c.ids) return many(h, c.ids, c.area, c.names);
   if (c.area && !c.entity) {
-    const r = H.discover(h, { ...(h.demo ? {} : live.rooms[c.area]), ...c }), temp = r.temp ?? r.climate, ids = [...new Set([temp, r.hum, r.climate, ...r.lights, ...r.windows, ...r.motion].filter((x): x is string => !!x))]; if (!ids.length) return undefined;
+    const r = H.discover(h, { ...(h.demo ? {} : live.rooms[c.area]), ...c }), D = detectors(r), temp = r.temp ?? r.climate, ids = [...new Set([temp, r.hum, r.climate, ...r.lights, ...r.windows, ...D.ids].filter((x): x is string => !!x))]; if (!ids.length) return undefined;
     return { ids, long: stat(h, temp) || stat(h, r.hum), make: (R, from, to, C) => {
       const L: Line[] = [], N: Lane[] = [], M: Mark[] = [], days = to - from > 240 * HOUR;
       if (temp) L.push({ n: t("Temperatur"), c: "var(--or)", grad: WARM, u: degree(h), marks: true, p: series(R[temp] ?? [], (x) => parseFloat(H.dom(temp) === "climate" ? x.a.current_temperature : x.s), to) });
       if (r.hum) L.push({ n: t("Feuchte"), c: "var(--te)", u: "%", d: 0, dash: true, right: L.length > 0, p: series(R[r.hum] ?? [], (x) => parseFloat(x.s), to) });
       if (!days) {
-        const lane = (n: string, col: string, icon: string, s: [number, number][], l?: string[]) => { if (l) M.push(...infer(C, r.motion.flatMap((id) => spans(R[id] ?? [], on, to))).filter((q) => l.includes(q.id)).map((q) => mark(h, q, { lane: N.length }, H.dom(q.id) === "light" && l.length > 1 ? H.short(h, q.id, c.area) : ""))); N.push({ n: t(n), c: col, icon, s }); };
+        const lane = (n: string, col: string, icon: string, s: [number, number][], l?: string[]) => { if (l) M.push(...D.solve(C, R, to).filter((q) => l.includes(q.id)).map((q) => mark(h, q, { lane: N.length }, H.dom(q.id) === "light" && l.length > 1 ? H.short(h, q.id, c.area) : ""))); N.push({ n: t(n), c: col, icon, s }); };
         if (r.climate) { const q = R[r.climate] ?? []; lane("Heizt", "var(--or)", "mdi:fire", spans(q, heats, to), [r.climate]); const k = spans(q, cools, to); if (k.length) lane("Kühlt", "var(--cy)", "mdi:snowflake", k); }
         if (r.windows.length) lane("Fenster offen", "var(--re)", "mdi:window-open-variant", union(r.windows.map((id) => spans(R[id] ?? [], on, to))));
         if (r.lights.length) lane("Licht", "var(--ye)", "mdi:lightbulb", union(r.lights.map((id) => spans(R[id] ?? [], on, to))), r.lights);
@@ -67,7 +69,8 @@ export function planOf(h: Hass, c: Obj): Plan | undefined {
   const id = c.entity; if (!id || !h.states[id]) return undefined; const d = H.dom(id), a = H.attr(h, id), one = (make: Plan["make"], more: string[] = [], long = false): Plan => ({ ids: [id, ...more], long, make }), M = (C: Cause[], x: Partial<Mark> = { line: 0 }) => C.filter((q) => q.id === id).map((q) => mark(h, q, x));
   if (d === "climate" || d === "water_heater") return one((R, from, to, C) => { const q = R[id] ?? [], k = spans(q, cools, to), l: Line[] = [{ n: t("Raum"), c: "var(--or)", grad: WARM, u: degree(h), marks: true, p: series(q, (x) => parseFloat(x.a.current_temperature), to) }, { n: t("Soll"), c: "var(--ink)", u: degree(h), step: true, dash: true, p: steps(q, (x) => (x.s === "off" ? NaN : parseFloat(x.a.temperature)), to) }].filter((x) => x.p.length); return { from, to, h: 160, lines: l, marks: M(C, { line: l.length - 1 }), lanes: [{ n: t("Heizt"), c: "var(--or)", icon: "mdi:fire", s: spans(q, heats, to) }, ...(k.length ? [{ n: t("Kühlt"), c: "var(--cy)", icon: "mdi:snowflake", s: k }] : [])] }; });
   if (d === "cover") { const open = settings.all.cover === "open"; return one((R, from, to, C) => ({ from, to, h: 112, lo: 0, hi: 100, marks: M(C), lines: [{ n: t(open ? "Offen" : "Geschlossen"), c: "var(--bl)", u: "%", d: 0, step: true, p: steps(R[id] ?? [], (x) => { const p = x.a.current_position ?? (x.s === "closed" ? 0 : 100); return open ? p : 100 - p; }, to) }] })); }
-  if (d === "light") { const dim = (a.supported_color_modes ?? []).some((m: string) => m !== "onoff"), mo = h.areas ? H.discover(h, { area: H.areaOf(h, id) }).motion : []; return one((R, from, to, C) => { const s = spans(R[id] ?? [], on, to), dur = s.reduce((n, q) => n + q[1] - q[0], 0), C2 = infer(C, mo.flatMap((m) => spans(R[m] ?? [], on, to))), sum = `${t("an")} ${span(dur)}`; return dim ? { from, to, h: 112, lo: 0, hi: 100, sum, marks: M(C2), lines: [{ n: t("Helligkeit"), c: "var(--ye)", u: "%", d: 0, step: true, p: steps(R[id] ?? [], (x) => (x.s === "on" ? Math.round(((x.a.brightness ?? 255) / 255) * 100) : 0), to) }] } : { from, to, marks: M(C2, { lane: 0 }), lanes: [{ n: t("Licht"), c: "var(--ye)", icon: "mdi:lightbulb", s }] }; }, mo); }
+  // Home Assistant zeichnet Helligkeit und Farbe nicht auf, nur an und aus. Wer sie geändert hat, zeigt die Marke.
+  if (d === "light") { const area = H.areaOf(h, id), D = area ? detectors(H.discover(h, { ...(h.demo ? {} : live.rooms[area]), area })) : undefined; return one((R, from, to, C) => { const s = spans(R[id] ?? [], on, to); return { from, to, marks: M(D ? D.solve(C, R, to) : C, { lane: 0 }), lanes: [{ n: t("Licht"), c: "var(--ye)", icon: "mdi:lightbulb", s }] }; }, D?.ids ?? []); }
   const pw = d === "sensor" ? (a.device_class === "power" ? id : undefined) : H.powerOf(h, id);
   if (pw) return { ids: [...new Set([id, pw])], long: stat(h, pw), make: (R, from, to, C) => {
     const f = unit(h, pw) === "kW" ? 1 : 0.001, p = (R[pw] ?? []).filter((x) => !isNaN(parseFloat(x.s))).map((x) => [x.t, Math.max(0, parseFloat(x.s) * f)] as Pt), n = Math.round((to - from) / HOUR), v = hourly(p, from, n, to), big = n > 48, day = new Date(to); day.setHours(0, 0, 0, 0);

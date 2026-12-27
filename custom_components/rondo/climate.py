@@ -25,6 +25,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.start import async_at_started
 from homeassistant.util import slugify
 
+from .causes import announce
 from .const import DOMAIN, SIGNAL, SIGNAL_ENTITIES
 
 _LOGGER = logging.getLogger(__name__)
@@ -333,5 +334,5 @@ class RoomThermostat(ClimateEntity, RestoreEntity):
 
     async def _call(self, member: str, service: str, **data: Any) -> None:
         await self.hass.services.async_call(
-            "climate", service, {ATTR_ENTITY_ID: member, **data}, blocking=True, context=self._rondo.causes.own("thermostat")
+            "climate", service, {ATTR_ENTITY_ID: member, **data}, blocking=True, context=announce(self.hass, "thermostat")
         )

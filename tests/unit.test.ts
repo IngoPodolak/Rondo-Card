@@ -221,7 +221,7 @@ test("Raumvorlage bestimmt Auswahl und Reihenfolge der Knöpfe in jedem Raum", (
 });
 import { split } from "../src/power.ts";
 test("Balken: Herkunft und Verwendung gehen auf", () => { assert.deepEqual(split(1000, 700, 500, -200), { home: 1000, sum: 1200 }); assert.deepEqual(split(undefined, -300, 1500, -200), { home: 1000, sum: 1500 }); assert.deepEqual(split(0, 0, 0, 0), { home: 0, sum: 0 }); });
-import { classify, fromLogbook, infer, initials, join } from "../src/cause.ts"; import { spans, union } from "../src/trends.ts";
+import { isMotion, isRelay } from "../src/ha.ts"; import { classify, fromLogbook, infer, initials, join } from "../src/cause.ts"; import { spans, union } from "../src/trends.ts";
 const people = () => { const h: any = house({ "light.a": {}, "binary_sensor.move": { a: { device_class: "motion" } }, "binary_sensor.door": { a: { device_class: "door" } } }); h.states["person.x"] = { state: "home", attributes: { friendly_name: "Anna Beispiel", user_id: "u1" } }; return h; };
 test("Kürzel aus dem Namen", () => { assert.equal(initials("Anna Beispiel"), "AB"); assert.equal(initials("Max"), "MA"); assert.equal(initials(" "), "?"); });
 test("Auslöser werden richtig erkannt", () => {
@@ -231,5 +231,11 @@ test("Auslöser werden richtig erkannt", () => {
 test("Kurze Aussetzer sind keine Schaltung", () => { const e = (when: number, state: string, x = {}) => ({ entity_id: "light.a", when, state, ...x }); assert.deepEqual(fromLogbook(people(), [e(1, "on"), e(2, "unavailable"), e(3, "on"), e(9, "off", { context_user_id: "u1", context_event_type: "call_service", context_domain: "light" })]).map((c) => [c.t, c.s, c.i]), [[9000, "off", "AB"]]); });
 test("Befehl und Rückmeldung zählen einmal, der Mensch gewinnt", () => { const c = (t: number, k: any, id = "light.a", s = "on") => ({ t, id, s, k, n: k }) as any; assert.deepEqual(join([c(0, "device"), c(1000, "user"), c(2000, "device", "light.b")]).map((x) => x.k), ["user"]); assert.equal(join([c(0, "user"), c(3000, "user", "light.a", "off")]).length, 2); });
 test("Melder kurz vor dem Licht gilt als vermuteter Auslöser", () => { const c = (s: string, t = 1e5) => [{ t, id: "light.a", s, k: "device", n: "" } as any], m: [number, number][] = [[98000, 150000]]; assert.equal(infer(c("on"), m)[0].k, "motion"); assert.equal(infer(c("on"), m)[0].guess, true); assert.equal(infer(c("on", 13e4), m)[0].k, "device"); assert.equal(infer(c("off"), m)[0].k, "device"); assert.equal(infer(c("off", 27e4), m)[0].k, "motion"); assert.equal(infer(c("off", 9e5), m)[0].k, "device"); });
+test("Lichtobjekt und Sperre des Melders entscheiden", () => {
+  const c = (s: string, t = 1e5) => [{ t, id: "light.a", s, k: "device", n: "" } as any], m: [number, number][] = [[98000, 150000]], L: [number, number][] = [[99500, 2e5]];
+  assert.deepEqual([infer(c("on"), m, L)[0].k, infer(c("on"), m, L)[0].guess], ["motion", undefined]); assert.equal(infer(c("off", 200500), m, L)[0].k, "motion");
+  assert.equal(infer(c("on"), m, [[5e5, 6e5]])[0].k, "device"); assert.equal(infer(c("on"), m, [], [[0, 3e5]])[0].k, "device");
+});
+test("Lichtobjekt zählt nicht als Präsenz", () => { const h: any = house({ "binary_sensor.flur_prasenz": { a: { device_class: "motion", friendly_name: "Flur Präsenz" } }, "binary_sensor.flur_melder_licht": { a: { device_class: "motion", friendly_name: "Flur Melder Licht" } } }); assert.equal(isMotion(h, "binary_sensor.flur_prasenz"), true); assert.equal(isMotion(h, "binary_sensor.flur_melder_licht"), false); assert.equal(isRelay(h, "binary_sensor.flur_melder_licht"), true); });
 test("Kurzes Flackern des Melders fällt weg", () => { const c = (t: number, s: string) => ({ t, id: "light.a", s, k: "device", n: "" }) as any; assert.deepEqual(join([c(0, "on"), c(5e5, "off"), c(5e5 + 300, "on"), c(9e5, "off")]).map((x) => x.t), [0, 9e5]); });
 test("Zeiten für Spuren", () => { const r = (t: number, s: string) => ({ t, s, a: {} }); assert.deepEqual(spans([r(0, "off"), r(5, "on"), r(9, "off"), r(12, "on")], (x) => x.s === "on", 20), [[5, 9], [12, 20]]); assert.deepEqual(union([[[0, 5], [8, 9]], [[4, 6]]]), [[0, 6], [8, 9]]); });

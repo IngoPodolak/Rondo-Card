@@ -1,6 +1,9 @@
 {
   "domain": "rondo",
   "name": "Rondo",
+  "after_dependencies": [
+    "recorder"
+  ],
   "codeowners": [
     "@IngoPodolak"
   ],
