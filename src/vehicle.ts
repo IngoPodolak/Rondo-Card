@@ -1,9 +1,9 @@
 // Erkennt aus den Geräten einer oder mehrerer Integrationen ein Auto. Dieselben Regeln wie in der Home Connect Card.
 import type { Obj } from "./config.ts";
 import type { Hass } from "./ha.ts";
-interface E { id: string; d: string; k: string; s: any; ok: boolean; dc: string; u: string }
+interface E { id: string; d: string; k: string; s: any; ok: boolean; dc: string; u: string; dev?: string }
 const norm = (s: unknown) => String(s ?? "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/ß/g, "ss").replace(/[^a-z0-9]+/g, "_");
-const entry = (h: Hass, x: any): E => { const s = h.states[x.entity_id], a = s?.attributes ?? {}; return { id: x.entity_id, d: x.entity_id.split(".")[0], k: norm(`${x.entity_id.split(".")[1]} ${x.translation_key ?? ""} ${a.friendly_name ?? ""}`), s, ok: !!s && !["unavailable", "unknown", ""].includes(s.state), dc: a.device_class ?? "", u: String(a.unit_of_measurement ?? "").trim() }; };
+const entry = (h: Hass, x: any): E => { const s = h.states[x.entity_id], a = s?.attributes ?? {}; return { id: x.entity_id, dev: x.device_id, d: x.entity_id.split(".")[0], k: norm(`${x.entity_id.split(".")[1]} ${x.translation_key ?? ""} ${a.friendly_name ?? ""}`), s, ok: !!s && !["unavailable", "unknown", ""].includes(s.state), dc: a.device_class ?? "", u: String(a.unit_of_measurement ?? "").trim() }; };
 const of = (h: Hass, devices: string[]): E[] => Object.values<any>(h.entities ?? {}).filter((x) => devices.includes(x.device_id) && h.states[x.entity_id] && !x.hidden).map((x) => entry(h, x));
 /** Geräte, die nach einem Auto aussehen. */
 export function cars(h: Hass): string[] {
@@ -46,7 +46,7 @@ export function car(h: Hass, c: Obj): Car {
   const lk = pick((e) => e.d === "lock" && !/charg|port|flap|klappe|cable|kabel/.test(e.k)), one = all((e) => B(e) && e.dc === "lock"), main = one.find((e) => !pos(e.k) && part(e.k) === "door" && !/charg|flap|klappe|tank|fuel/.test(e.k)), ls = pick((e) => S(e) && /lock|verriegel|zustand_der_turen|status_der_turen|doors_?locked/.test(e.k) && !pos(e.k));
   if (lk) o.lock = { id: lk.id, ctl: lk.ok, locked: lk.ok ? lk.s.state === "locked" : undefined, since: lk.s.last_changed }; else if (main) o.lock = { id: main.id, ctl: false, locked: main.ok ? main.s.state === "off" : undefined, since: main.s.last_changed }; else if (ls) { const v = norm(ls.s.state); o.lock = { id: ls.id, ctl: false, since: ls.s.last_changed, locked: /^(secured|locked|lock|verriegelt|closed_?locked|double_?locked|true)$/.test(v) ? true : /unlock|entriegelt|open|selective|false/.test(v) ? false : undefined }; }
   // Türen, Fenster, Klappen, Dach
-  const add = (e: E, p: Part, open: boolean) => { if (e.ok) o.opens.push({ part: p, pos: pos(e.k), open, id: e.id }); };
+  const add = (e: E, p: Part, open: boolean) => { if (!e.ok) return; const q = pos(e.k), twin = o.opens.find((x) => x.part === p && x.pos === q && L.find((y) => y.id === x.id)?.dev !== e.dev); if (!twin) o.opens.push({ part: p, pos: q, open, id: e.id }); else if (open && !twin.open) { twin.open = true; twin.id = e.id; } }; // Zwei Integrationen melden dieselbe Tür: zählt einmal
   all((e) => B(e) && ["door", "opening", "window", "garage_door"].includes(e.dc) && !/charg|lade|flap|tank|port/.test(e.k)).forEach((e) => add(e, e.dc === "window" ? "window" : part(e.k), e.s.state === "on"));
   all((e) => S(e) && /window|fenster|roof|dach/.test(e.k) && !e.u && /^(open|closed|intermediate|tilt|ajar|geoffnet|geschlossen)/i.test(norm(e.s.state))).forEach((e) => add(e, part(e.k), /^(open|intermediate|tilt|ajar|geoffnet)/.test(norm(e.s.state))));
   const cl = pick((e) => e.d === "climate" && e.ok), hs = cl ? undefined : pick((e) => e.d === "switch" && e.ok && /climat|klima|preheat|standheiz|vorklima|precondition|aircon|hvac/.test(e.k)), st = pick((e) => S(e) && /climati[sz]ation_?(state|status)|klimatisierung|climate_?state/.test(e.k)); o.climateOn = cl ? cl.s.state !== "off" : hs ? hs.s.state === "on" : st?.ok ? !/^(off|aus|inactive|idle|false|none)$/i.test(st.s.state) : false; if (cl ?? hs) o.climate = { id: (cl ?? hs)!.id, on: o.climateOn };

@@ -301,3 +301,7 @@ test("3D: Türen, Fenster und Verdeck einzeln", () => {
   const v = parts("c2", { "binary_sensor.y_status_der_tur_vorn_links": "on", "sensor.y_status_des_fensters_vorn_links": "open", "sensor.y_status_des_cabriodachs": "open" }), x = pose(v, "cabrio"); assert.deepEqual([x.pose.doorL, x.pose.doorR, x.pose.winL, x.pose.winR, x.pose.roof], [1, 0, 1, 0, 1]); assert.equal(pose(v, "hatch").pose.roof, 0);
   const d = { ...v, opens: [{ part: "door", pos: "hinten rechts", open: true, id: "a" }] } as any; assert.equal(pose(d, "hatch").pose.doorRR, 1); assert.deepEqual(pose(d, "hatch").tags[0], { spot: "rearR", view: "rearR", part: "door", pos: "hinten rechts" }); assert.equal(pose({ ...v, opens: [], moving: true } as any, "cabrio").rest, "drive");
 });
+test("Zwei Integrationen für dasselbe Auto: jede Tür zählt einmal", () => {
+  const g = garage(); for (const [id, state] of [["binary_sensor.z_status_der_tur_vorn_links", "on"], ["binary_sensor.z_status_der_tur_vorn_rechts", "off"]]) { g.states[id] = { state, attributes: { device_class: "opening" }, last_changed: "" }; g.entities[id] = { entity_id: id, device_id: "c3" }; }
+  const d = car(g, { device: "c2", devices: ["c3"] }).opens.filter((x) => x.part === "door"); assert.deepEqual(d.map((x) => [x.pos, x.open]), [["vorn links", true], ["vorn rechts", false]]);
+});
