@@ -8,3 +8,14 @@ The built file dist/rondo-card.js contains:
 - Lit (https://lit.dev), Copyright Google LLC, BSD-3-Clause License
 - js-yaml (https://github.com/nodeca/js-yaml), Copyright (C) 2011-2015 by Vitaly Puzrin, MIT License
 Their full license texts are in licenses/.
+
+custom_components/rondo/www/car/car3d.js contains:
+- three.js (https://threejs.org), Copyright (c) 2010-2026 three.js authors, MIT License
+  including meshoptimizer's decoder, Copyright (c) 2016-2026 Arseny Kapoulkine, MIT License
+
+The car models hatch.glb and cabrio.glb and the pictures rendered from them are based on
+"Hot Hatchback" and "Modern Luxury Convertible" by vinish.dev
+(https://vinish.dev/free-3d-models/), licensed under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/). Changes: split into moving parts, new
+proportions, a convertible body with a folding soft top built from the hatchback, no
+textures and no number plates, simplified. They do not depict any real make.

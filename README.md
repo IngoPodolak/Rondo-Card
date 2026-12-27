@@ -15,7 +15,7 @@ Round tiles for Home Assistant. One tile per room or device, set up by tapping a
 - **Media players:** compact tile with cover and progress, window with queue, library, search, speaker groups and moving music (Music Assistant), sources, sound and remote for TVs. Several entries of one device appear as one. A slim bar shows what plays in the house and hides when it is quiet.
 - **Values:** a reading with its curve across the whole tile, highest and lowest value, batteries, times and texts. Several readings share one tile as a ranking or as curves to compare.
 - **Charts:** highest, lowest and average value, day change, night, events such as open windows or runs of an appliance with energy and cost.
-- **Cars:** recognised from one or more integrations, with battery and tank rings, doors, windows, charging and service. Uses the picture of the integration or your own.
+- **Cars:** recognised from one or more integrations, with battery and tank rings, doors, windows, charging and service. The large view shows a 3D car that opens its doors, windows, lids and soft top, charges and drives along with the sensors; hatchback or convertible in nine colours. It only loads when visible and follows the animation setting. Or use the picture of the integration or your own.
 - **Room window:** scenes, light, shading, climate, motion, media, devices and power in one place, sorted automatically and freely rearrangeable. Devices without a room can be assigned in the editor.
 - **Climate** with mode, fan, swing, eco and display. If the [Home Connect Card](https://github.com/IngoPodolak/home-connect-card) is installed, its view opens for climate and appliances.
 - **Badges** on the icon show open windows and motion, only where there is a sensor.
