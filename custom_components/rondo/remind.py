@@ -262,9 +262,8 @@ class Reminders:
                 # Home Assistant marks the battery of a sensor as diagnostic. Cars and house batteries are not.
                 if entry and entry.entity_category is EntityCategory.DIAGNOSTIC and entry.platform != "mobile_app" and entry.device_id not in skip:
                     out["battery"][state.entity_id] = label
-            elif options := attrs.get("options"):
-                words = {word(str(x)) for x in options}
-                if words & READY and words & BUSY and not IGNORE.search(f"{state.entity_id} {label}"):
+            elif (words := {word(str(x)) for x in attrs.get("options") or ()}) & READY and words & BUSY:
+                if not IGNORE.search(f"{state.entity_id} {label}"):
                     out["done"][state.entity_id] = label
             elif not area and device and PANE.search(f"{state.entity_id} {name}") and (word(state.state) in AJAR or word(state.state).startswith(("close", "geschlossen"))):
                 out["rain"][state.entity_id] = "Auto" if VIN.match(label) else label
