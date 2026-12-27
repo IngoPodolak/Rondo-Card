@@ -181,6 +181,8 @@ export class RondoWindow extends LitElement {
     .veil{position:absolute;inset:0;background:rgba(0,0,0,.55);animation:fade .25s}@keyframes fade{from{opacity:0}}
     .sheet{position:absolute;left:0;right:0;bottom:0;margin:0 auto;width:100%;max-width:var(--ww,600px);translate:var(--wx,0);max-height:92dvh;display:flex;flex-direction:column;background:var(--sheet);border-radius:min(34px,calc(var(--r) + 6px)) min(34px,calc(var(--r) + 6px)) 0 0;box-shadow:inset 0 0 0 1px var(--edge),0 20px 60px rgba(0,0,0,.5);animation:rise .32s cubic-bezier(.2,.85,.2,1);overflow:hidden;container-type:inline-size}@keyframes rise{from{transform:translateY(70px);opacity:0}}
     :host([look^=glass]) .sheet{-webkit-backdrop-filter:blur(34px) saturate(1.4);backdrop-filter:blur(34px) saturate(1.4)}
+    /* Im Fenster ist schon alles matt, Kacheln darin brauchen keine eigene Unschärfe */
+    :host([look=glass]) .sheet,:host([look=glass-light]) .sheet{--ha-frost-f:none;--ha-ice:off;--ha-card-background:var(--sheet);--ha-card-backdrop-filter:none;--hc-glass-bg:var(--sheet);--hc-glass-filter:none}
     /* Frosted: das Fenster ist dieselbe matte Scheibe wie die Kacheln und scheint durch */
     :host([look~=liquid]){--sheet:linear-gradient(135deg,rgba(255,255,255,.1),transparent 45%),rgba(16,18,24,.55)}:host([look~=liquid]) .sheet{box-shadow:var(--lq-rim)}
     :host([look=glass]){--sheet:rgba(22,24,28,var(--a))}:host([look=glass-light]){--sheet:rgba(255,255,255,max(.45,var(--a)))}:host([look=glass]) .sheet,:host([look=glass-light]) .sheet{-webkit-backdrop-filter:blur(var(--blur));backdrop-filter:blur(var(--blur))}:host([look=glass]) .veil,:host([look=glass-light]) .veil{background:rgba(0,0,0,.2)}

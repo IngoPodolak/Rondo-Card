@@ -19,7 +19,7 @@ export const looks = css`
   :host([look^=glass]) .t,:host([look^=glass]) .mini{-webkit-backdrop-filter:blur(var(--blur)) saturate(1.3);backdrop-filter:blur(var(--blur)) saturate(1.3)}
   /* Frosted: gleichmäßig matt, ohne Rand und Verlauf */
   :host([look=glass]){--card:rgba(22,24,28,var(--a));--edge:transparent;--btn:rgba(15,15,15,.2);--trk:rgba(15,15,15,.24);--f0:62%;--f1:62%}:host([look=glass-light]){--edge:transparent;--f0:62%;--f1:62%}
-  :host([look=glass]) .t,:host([look=glass-light]) .t,:host([look=glass]) .mini,:host([look=glass-light]) .mini{-webkit-backdrop-filter:blur(var(--blur));backdrop-filter:blur(var(--blur))}
+  :host([look=glass]) .t,:host([look=glass-light]) .t,:host([look=glass]) .mini,:host([look=glass-light]) .mini{-webkit-backdrop-filter:var(--ha-frost-f,blur(var(--blur)));backdrop-filter:var(--ha-frost-f,blur(var(--blur)))}
   :host([look~=light]) .sym,:host([look~=glass-light]) .sym{color:color-mix(in srgb,var(--c) 58%,#000)}
   :host([look~=theme]){--card:var(--bubble-button-main-background-color,var(--bubble-main-background-color,var(--background-color-2,var(--secondary-background-color,var(--card-background-color,#282828)))));--ink:var(--primary-text-color,#f2f3f5);--mut:var(--secondary-text-color,#a2a5ad);--edge:transparent;
     --btn:var(--bubble-sub-button-background-color,var(--bubble-icon-background-color,var(--bubble-secondary-background-color,var(--card-background-color,var(--ha-card-background,#1c1c1c)))));--sym:10%;--f0:55%;--f1:55%;--trk:color-mix(in srgb,var(--ink) 9%,transparent);--line:color-mix(in srgb,var(--ink) 22%,transparent)}

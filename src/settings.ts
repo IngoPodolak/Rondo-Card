@@ -89,6 +89,7 @@ const bent = new WeakMap<HTMLElement, () => void>();
 /** Farbwelt an ein Element schreiben: Stil, Ecken, Animation, Glaswerte. */
 const worn = new WeakMap<Element, { n: number; th: any; at: number }>();
 export function applyLook(el: HTMLElement, h: Hass) {
+  HA_DESIGN.pane(el.shadowRoot, ".t,.mini,.sep");
   // Das Design zu ermitteln ist teuer und ändert sich selten: höchstens alle paar Sekunden nachsehen
   const w = worn.get(el), now = Date.now(); if (w && w.n === settings.turn && w.th === h.themes && now - w.at < 8000 && el.hasAttribute("look")) return;
   if (el.isConnected) worn.set(el, { n: settings.turn, th: h.themes, at: now + Math.random() * 4000 }); else worn.delete(el);
