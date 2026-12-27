@@ -448,6 +448,8 @@ export class RondoCard extends LitElement {
     const ic = expand("icon", c.icon);
     return html`<div class="sep" @click=${this.onClick}>${ic.icon || h.areas?.[c.area]?.icon ? html`<ha-icon data-part="icon" class=${this.cls("icon")} style="color:${named(ic.color) ?? "inherit"}" .icon=${ic.icon ?? h.areas[c.area].icon}></ha-icon>` : nothing}<h2 data-part="name" class=${this.cls("name")}>${c.name ?? h.areas?.[c.area]?.name ?? t("Abschnitt")}</h2><i></i>${info ? html`<span data-part="name">${info}</span>` : nothing}</div>`;
   }
+  /** Mediaplayer ohne eigene Knöpfe bekommen die gemeinsame Musikkachel. */
+  private get plainMedia() { const c = this._c!; return !c.kind && !!c.entity && H.dom(c.entity) === "media_player" && !c.buttons && !c.footer && !c.slider && !this.bare && ["row", "large"].includes(c.size ?? "row"); }
   render() {
     const h = this.hass, c = this._c; if (!h || !c) return nothing;
     const house = () => html`<rondo-house .hass=${h} .config=${c} ?edit=${this.edit} ?preview=${this.preview} .expanded=${this.expanded}></rondo-house>`;
@@ -456,6 +458,7 @@ export class RondoCard extends LitElement {
     if (c.entity && H.dom(c.entity) === "weather" && !c.kind) return html`<rondo-weather .hass=${h} .config=${c} ?edit=${this.edit} .expanded=${this.expanded}></rondo-weather>`;
     if (c.entity && H.dom(c.entity) === "calendar" && !c.kind) return html`<rondo-calendar .hass=${h} .config=${c} ?edit=${this.edit} .expanded=${this.expanded}></rondo-calendar>`;
     if (c.kind === "alerts" || c.kind === "energy" || (!c.kind && c.entity && ["camera", "select", "input_select"].includes(H.dom(c.entity)) && !c.buttons && (c.size ?? "row") === "row")) return house();
+    if (c.kind === "playing" || this.plainMedia) return html`<rondo-media .hass=${h} .config=${{ ...c, room: this.room }} ?edit=${this.edit} ?preview=${this.preview} .expanded=${this.expanded}></rondo-media>`;
     if (c.kind === "trade") return html`<rondo-trade .hass=${h} .config=${c} ?edit=${this.edit}></rondo-trade>`;
     if (KINDS.includes(c.kind)) return html`<rondo-extra .hass=${h} .config=${c} ?edit=${this.edit} ?preview=${this.preview} .sel=${this.sel}></rondo-extra>`;
     if (!c.area && !c.entity) return html`<div class="t"><div class="r"><span class="sym" style="--c:var(--bl)"><ha-icon icon="mdi:shape-plus-outline"></ha-icon></span><span class="tx"><b>Rondo</b><span>${t("Raum oder Gerät wählen")}</span></span></div></div>`;

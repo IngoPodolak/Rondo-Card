@@ -26,6 +26,7 @@ from homeassistant.util import dt as dt_util
 
 from .causes import LONGEST, announce, async_read
 from .const import CARD, DOMAIN, SIGNAL, SIGNAL_ENTITIES, STORE_KEY, STORE_VERSION, URL
+from .covers import CoverView, ws_covers
 from .locks import Locks
 from .plans import HOUSE, PLAN, Plans
 
@@ -149,8 +150,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.services.async_register(
         DOMAIN, "set_house", _house, vol.Schema({vol.Optional("mode"): vol.In(MODES), vol.Optional("offset"): OFFSET})
     )
-    for command in (ws_causes, ws_room, ws_plans, ws_plan_state, ws_house, ws_thermostat):
+    for command in (ws_causes, ws_covers, ws_room, ws_plans, ws_plan_state, ws_house, ws_thermostat):
         websocket_api.async_register_command(hass, command)
+    hass.http.register_view(CoverView)
     await hass.http.async_register_static_paths(
         [StaticPathConfig(URL, str(Path(__file__).parent / "www"), cache_headers=True)]
     )

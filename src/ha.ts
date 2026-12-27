@@ -1,3 +1,4 @@
+import { family } from "./twins.ts";
 import { expand, list, live, type Obj } from "./config.ts";
 export type Hass = any;
 export const dom = (id = "") => id.split(".")[0];
@@ -12,7 +13,7 @@ export function short(h: Hass, id: string, area?: string) {
   const m = dom(id) === "light" ? cut(n, "(licht|lampe|light)") : n; return m || n;
 }
 const dc = (h: Hass, id: string) => attr(h, id).device_class;
-const feat = (h: Hass, id: string, bit: number) => ((attr(h, id).supported_features ?? 0) & bit) !== 0;
+export const feat = (h: Hass, id: string, bit: number) => ((attr(h, id).supported_features ?? 0) & bit) !== 0;
 export const dead = (h: Hass, id?: string) => !h.states[id!] || h.states[id!].state === "unavailable";
 
 export const isMotion = (h: Hass, id: string) => dom(id) === "binary_sensor" && ["motion", "occupancy", "presence"].includes(dc(h, id));
@@ -163,6 +164,9 @@ export function contents(h: Hass, r: Room, shown = true): Content {
   const parts = (id: string): string[] => { const a = attr(h, id), l = a.entities ?? a.entity_id; return Array.isArray(l) ? l : []; }, sums = pw.filter((id) => parts(id).some((x) => pw.includes(x))).sort((a, b) => parts(b).length - parts(a).length);
   o.sum = sums[0];
   o.power = pw.filter((id) => n(id) < 3 && !sums.includes(id) && ![...o.devices, ...o.media].some((d) => sameDev(h, d, id)) && !o.appliances.some((d) => sameDev(h, d, id)));
+  // Ein Gerät, das über mehrere Integrationen kommt, steht nur einmal da
+  const ply = (l: string[], used: string[] = []) => l.filter((id, i) => { if (dom(id) !== "media_player") return true; const f = family(h, id); return !f.some((x) => used.includes(x) || (l.includes(x) && l.indexOf(x) !== i && f.indexOf(x) < f.indexOf(id))); });
+  o.media = ply(o.media); o.gone = ply(o.gone, o.media);
   if (!shown) o.gone = [];
   return o;
 }

@@ -1,6 +1,7 @@
 // Automatik: schlägt für jeden Raum und jedes Gerät genau das vor, was vorhanden ist.
 import { MAX_BUTTONS, expand, list, live, type Obj } from "./config.ts";
 import { player, isGuard, isOn, areaOf, attr, canStop, critical, dead, discover, dom, fnsOf, gauge, guarded, label, type Fn, type Hass, type Opt, powerOf, type Room } from "./ha.ts";
+import { family } from "./twins.ts";
 import { t } from "./i18n.ts";
 import { lampIcon } from "./lamp.ts";
 import { canPlan, planFor } from "./plan.ts";
@@ -116,6 +117,7 @@ export function effective(h: Hass, c: Obj, s: Obj): Eff {
 export function tracked(h: Hass, c: Obj, e: Eff): string[] {
   const x = new Set<string>([...e.r.lights, ...e.r.covers, ...e.r.motion, ...e.r.windows, ...e.r.fans, ...e.r.guards, ...(c.values || [])]);
   for (const id of [e.r.hum, ...(c.entity ? [] : e.r.all.filter((q) => critical(h, q))), e.r.climate, e.r.temp, c.entity, c.entity && powerOf(h, c.entity), expand("slider", c.slider).entity]) if (id) x.add(id);
+  if (dom(c.entity) === "media_player") family(h, c.entity).forEach((id) => x.add(id));
   for (const [k, l] of [["buttons", e.buttons], ["footer", e.footer], ["badge", e.badge]] as const) for (const b of l) { const id = expand(k, b).entity; if (id?.includes(".")) x.add(id); }
   return [...x];
 }

@@ -242,3 +242,32 @@ test("Zeiten für Spuren", () => { const r = (t: number, s: string) => ({ t, s, 
 
 import { goalColor } from "../src/auto.ts";
 test("Klima: rot beim Heizen, blau beim Kühlen, grün am Ziel", () => { const h: any = house({}), c = (state: string, ist: number, soll: number, a = {}) => { h.states["climate.a"] = { state, attributes: { current_temperature: ist, temperature: soll, ...a } }; return goalColor(h, "climate.a"); }; assert.deepEqual([c("heat", 20, 22), c("cool", 25, 22), c("heat", 22.5, 22), c("cool", 21, 22), c("heat_cool", 25, 22, { hvac_action: "cooling" })], ["var(--re)", "var(--bl)", "var(--gr)", "var(--gr)", "var(--bl)"]); });
+
+// ---------- Mediaplayer ----------
+import { families, player as unit, playing, single } from "../src/twins.ts";
+const media = () => {
+  const P = (platform: string, device_id: string, state: string, attributes: any = {}, area_id = "a") => ({ platform, device_id, state, attributes, area_id }), D = (id: string, ids: string[], x: any = {}) => ({ id, identifiers: ids.map((v) => ["x", v]), connections: (x.mac ? [["mac", x.mac]] : []), model: x.model });
+  const L: Record<string, ReturnType<typeof P>> = {
+    "media_player.tv": P("webostv", "d1", "on", { friendly_name: "[LG] TV OLED55X9", device_class: "tv", supported_features: 4 + 256 + 2048, volume_level: 0.2, source: "TV", source_list: ["TV", "HDMI"] }), "media_player.tv_cast": P("cast", "d2", "off", { friendly_name: "TV OLED55X9", supported_features: 128 + 256 }), "media_player.tv_mass": P("music_assistant", "d3", "idle", { friendly_name: "TV OLED55X9", mass_player_type: "player", supported_features: 16384 + 4, volume_level: 0.3 }),
+    "media_player.box": P("androidtv_remote", "e1", "on", { friendly_name: "Box", device_class: "tv", supported_features: 128 + 256 }), "media_player.box_cast": P("cast", "e2", "playing", { friendly_name: "Box Wohnen", media_title: "Film", media_content_type: "movie", media_duration: 6000, media_position: 600, supported_features: 1 + 2 }), "media_player.box_mass": P("music_assistant", "e3", "idle", { friendly_name: "Box", supported_features: 16384 }), "media_player.box_view": P("music_assistant", "e4", "idle", { friendly_name: "Box" }),
+    "media_player.other": P("cast", "f1", "unavailable", { friendly_name: "Box" }, "b"),
+    "media_player.dot": P("music_assistant", "g1", "playing", { friendly_name: "Dot a1b2c3", media_title: "Lied", group_members: ["media_player.dot", "media_player.radio"], supported_features: 1 }), "media_player.dot_app": P("esphome", "g2", "playing", { friendly_name: "Dot" }), "media_player.radio": P("music_assistant", "h1", "playing", { friendly_name: "Radio", media_title: "Lied", group_members: ["media_player.dot", "media_player.radio"] }, "b"),
+  };
+  const uuid = "aaaa111122223333444455556666bbbb", now = new Date().toISOString();
+  const h: any = { states: {}, entities: {}, areas: { a: { name: "Wohnen" }, b: { name: "Büro" } }, devices: Object.fromEntries([D("d1", ["serial-1"], { model: "OLED55X9" }), D("d2", ["1234abcd1234abcd1234abcd1234abcd"], { model: "OLED55X9" }), D("d3", ["up1234abcd1234abcd1234abcd1234abcd"]), D("e1", ["aa"], { mac: "02:00:00:11:22:33" }), D("e2", [uuid]), D("e3", ["up020000112234"]), D("e4", ["dashboard:chromecast_" + uuid.slice(0, 24)], { model: "Dashboard display" }), D("f1", ["0011223344556677889900aabbccddee"]), D("g1", ["speaker-0001"]), D("g2", ["bb"], { mac: "10:20:30:a1:b2:c3" }), D("h1", ["speaker-0002"])].map((d) => [d.id, d])) };
+  for (const [id, e] of Object.entries(L)) { h.states[id] = { state: e.state, attributes: e.attributes, last_changed: now }; h.entities[id] = { entity_id: id, platform: e.platform, device_id: e.device_id, area_id: e.area_id }; }
+  h.states["media_player.box_view"].attributes.friendly_name = "Box Wohnen"; return h;
+};
+test("Ein Gerät mit vielen Einträgen wird eines, zwei gleiche Geräte bleiben zwei", () => {
+  const F = families(media()), f = (id: string) => F.find((l) => l.includes(id))!.map((x) => x.slice(13)).sort();
+  assert.deepEqual(f("media_player.tv"), ["tv", "tv_cast", "tv_mass"]); assert.deepEqual(f("media_player.box"), ["box", "box_mass"].concat(f("media_player.box").filter((x) => x === "box_cast" || x === "box_view")).sort());
+  assert.ok(f("media_player.box_cast").includes("box_view")); assert.deepEqual(f("media_player.other"), ["other"]); assert.deepEqual(f("media_player.dot"), ["dot", "dot_app"]); assert.equal(F[0][0], "media_player.tv");
+});
+test("Einträge lassen sich trennen und verbinden", () => { const h = media(); assert.ok(families(h, { "media_player.tv_cast": "apart" }).some((l) => l.length === 1 && l[0] === "media_player.tv_cast")); assert.ok(families(h, { "media_player.other": "media_player.radio" }).some((l) => l.length === 2 && l.includes("media_player.radio"))); });
+test("Jede Aufgabe geht an den Eintrag, der sie kann", () => {
+  const h = media(), p = unit(h, "media_player.tv_cast"); assert.equal(p.id, "media_player.tv"); assert.equal(p.power, "media_player.tv"); assert.equal(p.source, "media_player.tv"); assert.equal(p.vol, "media_player.tv"); assert.equal(p.mass, "media_player.tv_mass"); assert.equal(p.name, "TV OLED55X9");
+  h.states["media_player.tv"].state = "off"; const q = unit(h, "media_player.tv"); assert.equal(q.on, false); assert.equal(q.power, "media_player.tv_cast"); assert.equal(q.vol, undefined);
+});
+test("Eine Gruppe steht nur einmal in der Leiste", () => { const h = media(), l = playing(h); assert.deepEqual(l.map((p) => p.title).sort(), ["Film", "Lied"]); assert.equal(l.find((p) => p.title === "Lied")!.group.length, 2); assert.equal(single(h, ["media_player.tv", "media_player.tv_mass"]).length, 1); });
+test("Im Raum steht jedes Gerät einmal", () => { const h = media(), k = contents(h, discover(h, { area: "a" })); assert.equal(k.media.filter((x) => x.startsWith("media_player.tv")).length, 1); assert.ok(!k.gone.some((x) => x.startsWith("media_player.tv"))); });
+test("Fernseher aus, Film nur angehalten: gilt als aus", () => { const h = media(); h.states["media_player.box_cast"].state = "paused"; h.states["media_player.tv_cast"] = { ...h.states["media_player.tv_cast"], state: "paused", attributes: { ...h.states["media_player.tv_cast"].attributes, media_title: "Serie" } }; assert.equal(unit(h, "media_player.tv").title, "Serie"); h.states["media_player.tv"].state = "off"; assert.equal(unit(h, "media_player.tv").on, false); assert.equal(unit(h, "media_player.tv").title, undefined); });

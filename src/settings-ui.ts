@@ -1,6 +1,7 @@
 import { LitElement, html, css, nothing } from "lit";
 import { settings, type Scope } from "./settings.ts";
-import type { Hass } from "./ha.ts";
+import { dead, label, type Hass } from "./ha.ts";
+import { everyFamily, player } from "./twins.ts";
 import { live } from "./config.ts";
 import { ACTIONS } from "./fields.ts";
 import { t, setLang } from "./i18n.ts";
@@ -36,6 +37,16 @@ export class RondoSettings extends LitElement {
       <div class="dg" role="group" aria-label=${t("Design")}>${HA_DESIGN.LIST.map((k: string) => html`<button data-st=${k} aria-pressed=${cur === k} @click=${() => put({ style: k })}><i class=${k}></i>${N[k]}</button>`)}</div>
       ${HA_DESIGN.glass(cur) ? html`${L("Durchsichtigkeit", rng("transparency", 95, "%"), "transparency")}${L("Unschärfe", rng("blur", 40, "px"), "blur")}` : nothing}`;
   }
+  /** Welche Einträge zum selben Gerät gehören. Rondo erkennt es selbst, hier lässt es sich ändern. */
+  private players() {
+    const h = this.hass, F = everyFamily(h); if (!F.length) return nothing; const links: Record<string, string> = this.v.media_links ?? {}, put = (id: string, v?: string) => { const l = { ...links }; if (v) l[id] = v; else delete l[id]; this.set("media_links", l); };
+    const from = (id: string) => h.entities?.[id]?.platform ?? "", gone = (l: string[]) => l.every((x) => dead(h, x)), nm = (l: string[]) => player(h, l[0]).name, row = (id: string, b: any) => html`<div class="mp"><span>${label(h, id)}<small>${from(id)}${dead(h, id) ? `, ${t("nicht erreichbar")}` : ""}</small></span>${b}</div>`, sorted = [...F].sort((a, b) => +gone(a) - +gone(b) || nm(a).localeCompare(nm(b))), off = Object.keys(links).filter((id) => h.states[id]);
+    return html`<h3>${t("Mediaplayer")}</h3><p class="mut">${t("Fernseher und Lautsprecher kommen oft über mehrere Integrationen. Rondo zeigt sie als ein Gerät.")}</p>
+      ${sorted.filter((l) => l.length > 1).map((l) => html`<details><summary>${nm(l)}<small>${l.length} ${t("Einträge")}${gone(l) ? `, ${t("nicht erreichbar")}` : ""}</small></summary>${l.map((id) => row(id, html`<button class="chip" @click=${() => put(id, "apart")}>${t("Trennen")}</button>`))}</details>`)}
+      ${off.length ? html`<details><summary>${t("Von Hand geändert")}<small>${off.length}</small></summary>${off.map((id) => row(id, html`<button class="chip" @click=${() => put(id)}>${t("Automatisch")}</button>`))}</details>` : nothing}
+      ${F.length > 1 ? html`<details><summary>${t("Zwei Geräte verbinden")}</summary><div class="mp"><select id="ma" aria-label=${t("Gerät")}>${sorted.map((l) => html`<option value=${l[0]}>${nm(l)}</option>`)}</select><select id="mb" aria-label=${t("gehört zu")}>${sorted.map((l) => html`<option value=${l[0]}>${nm(l)}</option>`)}</select><button class="chip" @click=${() => { const a = this.renderRoot.querySelector<HTMLSelectElement>("#ma")!.value, b = this.renderRoot.querySelector<HTMLSelectElement>("#mb")!.value; if (a !== b) put(a, b); }}>${t("Verbinden")}</button></div></details>` : nothing}
+      ${sorted.some(gone) ? html`<details><summary>${t("Zurzeit nicht erreichbar")}<small>${sorted.filter(gone).length}</small></summary><p class="mut">${t("Was du nicht mehr besitzt, kannst du in Home Assistant bei der genannten Integration löschen.")}</p>${sorted.filter(gone).flat().map((id) => row(id, nothing))}</details>` : nothing}`;
+  }
   render() {
     const h = this.hass; if (!h) return nothing; setLang(h); settings.connect(h);
     const act = ACTIONS.map((a) => [a[0], t(a[1])] as [string, string]), L = (l: string, c: any, f = "") => html`<div class="f"><label for=${f || nothing}>${t(l)}</label>${c}</div>`;
@@ -63,12 +74,13 @@ export class RondoSettings extends LitElement {
       ${L("Zweite Zeile", this.seg("room_line", [["climate", "Temperatur"], ["state", "Licht"]]))}
       ${L("Farbe bekommt die Kachel", this.seg("room_fill", [["light", "Nur vom Licht"], ["all", "Von jedem Gerät"]]))}
       ${L("Lichtknöpfe der Raumkachel", this.seg("light_room", two))}
+      ${this.players()}
       <h3>${t("Aussehen")}</h3>
       ${L("Ecken", this.seg("corners", [["round", "Rund"], ["soft", "Weich"], ["square", "Kantig"]]))}
       ${L("Animationen auf diesem Gerät", html`<div class="seg" role="group">${[["full", "Voll"], ["low", "Sparsam"], ["off", "Aus"]].map((x) => html`<button aria-pressed=${settings.anim === x[0]} @click=${() => settings.setAnim(x[0])}>${t(x[1])}</button>`)}</div>`)}
       <button class="chip" @click=${() => settings.save(h, this.scope, {})}><ha-icon icon="mdi:restore"></ha-icon>${t("Alles zurücksetzen")}</button></div></div>`;
   }
-  static styles = [colors, ui, css`.sl{display:grid;gap:4px;margin:8px 0}.sl>div{display:flex;align-items:center;gap:12px;min-height:44px}.sl span{flex:1}.sl .ib:disabled{opacity:.25}.dg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}.dg button{display:flex;flex-direction:column;align-items:center;gap:7px;padding:12px 4px 10px;border-radius:18px;font-size:12px;font-weight:560;background:var(--btn);text-align:center}.dg button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--or)}
+  static styles = [colors, ui, css`details{border-radius:18px;background:var(--btn);margin:7px 0;padding:0 14px}summary{min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;font-weight:560}summary small,.mp small{color:var(--mut);font-size:12.5px;font-weight:450}.mp{display:flex;align-items:center;gap:10px;min-height:48px;border-top:1px solid #ffffff14}.mp>span{flex:1;min-width:0;overflow-wrap:anywhere}.mp small{display:block}.mp select{flex:1;min-width:0}.sl{display:grid;gap:4px;margin:8px 0}.sl>div{display:flex;align-items:center;gap:12px;min-height:44px}.sl span{flex:1}.sl .ib:disabled{opacity:.25}.dg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}.dg button{display:flex;flex-direction:column;align-items:center;gap:7px;padding:12px 4px 10px;border-radius:18px;font-size:12px;font-weight:560;background:var(--btn);text-align:center}.dg button[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--or)}
     .dg i{width:44px;height:26px;border-radius:13px;background:#6b6e76}.dg .dark{background:linear-gradient(160deg,#3a3b42,#1d1e22)}.dg .light{background:#fff;box-shadow:0 0 0 1px #0002}.dg .oled{background:linear-gradient(90deg,#ff7a1f 30%,#000 0)}.dg .mirror{background:#000;box-shadow:inset 0 0 0 1.5px #f6f7f9}.dg :is(.frosted,.frosted_light,.liquid,.glow){background:linear-gradient(120deg,#5b7fa6,#a26f8f)}.dg .frosted{box-shadow:inset 0 0 0 20px rgba(22,24,28,.45)}.dg .frosted_light{box-shadow:inset 0 0 0 20px rgba(255,255,255,.6)}.dg .liquid{box-shadow:inset 0 2px 3px #fffb,inset 0 -1px 2px #fff6}.dg .glow{background:radial-gradient(circle at 20% 20%,#ffc447,#3b3440 75%)}
     :host{height:100%}.w{height:100%;display:flex;flex-direction:column}header{display:flex;justify-content:space-between;align-items:center;padding:14px 16px 14px 22px;border-bottom:1px solid #292b30}.b{overflow:auto;padding:8px 22px 24px;flex:1}h3{margin:24px 0 8px;font-size:15px}.b>.chip{margin-top:18px}.f>label{flex:1 1 150px}.f>select{flex-basis:170px;width:170px}
     .tab{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px 10px;align-items:center;padding-bottom:10px;border-bottom:1px solid #292b30}.tab select{width:100%;min-width:0}.tab b{font-size:13px;font-weight:560;color:var(--mut)}
