@@ -462,6 +462,7 @@ export class RondoCard extends LitElement {
     if (c.kind === "alerts" || c.kind === "energy" || (!c.kind && c.entity && ["camera", "select", "input_select"].includes(H.dom(c.entity)) && !c.buttons && (c.size ?? "row") === "row")) return house();
     if (c.kind === "playing" || this.plainMedia) return html`<rondo-media .hass=${h} .config=${{ ...c, room: this.room }} ?edit=${this.edit} ?preview=${this.preview} .expanded=${this.expanded}></rondo-media>`;
     if (c.kind === "car") return html`<rondo-car .hass=${h} .config=${c} ?edit=${this.edit} .expanded=${this.expanded}></rondo-car>`;
+    if (c.kind === "cam") return html`<rondo-cam .hass=${h} .config=${c} ?edit=${this.edit} .expanded=${this.expanded}></rondo-cam>`;
     if (c.kind === "sun") return html`<rondo-sun .hass=${h} .config=${c}></rondo-sun>`;
     if (c.kind === "rest") return html`<rondo-rest-card .hass=${h} .config=${c} ?edit=${this.edit} ?preview=${this.preview}></rondo-rest-card>`;
     if (c.kind === "values" || this.plainValue) return html`<rondo-value .hass=${h} .config=${c} .room=${this.room} ?edit=${this.edit} .expanded=${this.expanded}></rondo-value>`;

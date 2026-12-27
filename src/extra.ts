@@ -18,6 +18,8 @@ export const noDetails = (el: EventTarget, e: Event) => { e.stopPropagation(); f
 /** Oberfläche des offenen Dashboards, darin hängen freie Fenster. */
 export function root(): any { let r: any = document; for (const s of ["home-assistant", "home-assistant-main", "ha-panel-lovelace", "hui-root"]) r = r?.querySelector(s)?.shadowRoot; return r; }
 
+/** Eine Kamera mit Klingel öffnet ihr Fenster selbst, dafür braucht es weder Automation noch Helfer. */
+export const bellWin = (x: Obj): Obj => ({ ...x, kind: "camwin", ring: true, id: x.id ?? `klingel-${String(x.cameras?.[0] ?? x.entity ?? "").split(".")[1] ?? "1"}`, trigger: x.bell, state: "on", close: x.close ?? "180", place: x.name, name: t("Es klingelt"), icon: "mdi:doorbell-video" });
 /** Aufbau des offenen Dashboards: Ansichten für die Navigationsleiste, freie Fenster zum Öffnen. */
 class Board {
   key = ""; ready = false; /** Gibt es hier überhaupt eine Rondo-Karte, und steht unten eine Leiste? */ has = false; nav = false; views: Obj[] = []; frees: Obj[] = []; energy?: Obj; alerts?: Obj; cars: Obj[] = []; weather?: string; private c: any; private off?: () => void; private seen = new Map<string, any>(); private gen = 0;
@@ -32,7 +34,7 @@ class Board {
     try { cfg = await this.c.sendMessagePromise({ type: "lovelace/config", url_path: key === "lovelace" ? null : key }); } catch { cfg = {}; }
     if (n !== this.gen) return;
     this.energy = this.alerts = this.weather = undefined; this.cars = []; this.has = this.nav = false; const note = (x: any) => { this.has = true; if (x.kind === "nav") this.nav = true; if (x.kind === "energy") this.energy ??= x; else if (x.kind === "alerts") this.alerts ??= x; else if (x.kind === "car" && x.device && !this.cars.some((y) => y.device === x.device)) this.cars.push(x); else if (!x.kind && H.dom(x.entity) === "weather") this.weather ??= x.entity; };
-    const found: Obj[] = [], hide = new Set<string>(), walk = (x: any) => { if (!x || typeof x !== "object") return; if (x.type === "custom:rondo-card" && !x.demo) note(x); if (x.type === "custom:rondo-card" && x.kind === "trade" && !x.demo && Array.isArray(x.hide)) x.hide.forEach((id: string) => hide.add(id)); if (x.type === "custom:rondo-card" && x.kind === "window" && x.id) found.push(x); Object.values(x).forEach(walk); };
+    const found: Obj[] = [], hide = new Set<string>(), walk = (x: any) => { if (!x || typeof x !== "object") return; if (x.type === "custom:rondo-card" && !x.demo) note(x); if (x.type === "custom:rondo-card" && x.kind === "trade" && !x.demo && Array.isArray(x.hide)) x.hide.forEach((id: string) => hide.add(id)); if (x.type === "custom:rondo-card" && x.kind === "window" && x.id) found.push(x); if (x.type === "custom:rondo-card" && x.kind === "cam" && x.bell && !x.demo) found.push(bellWin(x)); Object.values(x).forEach(walk); };
     walk(cfg.views); this.frees = found; live.hide = [...hide];
     this.views = (cfg.views ?? []).map((v: any, i: number) => ({ ...v, path: `/${key}/${v.path ?? i}`, i })).filter((v: any) => !v.subview && v.visible !== false && !(Array.isArray(v.visible) && !v.visible.some((u: any) => u.user === (document.querySelector("home-assistant") as any)?.hass?.user?.id)));
     this.ready = true; this.watch(n); this.hash(); settings.ping();
@@ -52,16 +54,17 @@ class Board {
     const pulse = ["event", "button", "input_button"].includes(H.dom(id)), dead = ["unavailable", "unknown"];
     for (const f of this.frees.filter((x) => x.trigger === id)) {
       const want = f.state || "on", open = pulse ? !dead.includes(now) && was !== "unavailable" : now === want && !dead.includes(was);
-      if (open) this.open(f.id, true); else if (f.close === "state" && was === want && this.auto.has(f.id)) this.auto.get(f.id)!();
+      if (open) this.open(f.id, true); else if (f.close === "state" && was === want && this.auto.has(f.id)) this.auto.get(f.id)!(true);
     }
   }
-  private auto = new Map<string, () => void>();
+  private auto = new Map<string, (soft?: boolean) => void>();
   open(id: string, self = false): boolean {
     const f = this.frees.find((x) => x.id === id), h = (document.querySelector("home-assistant") as any)?.hass; if (!f || !h || this.auto.has(id)) return !!f;
     const at = root(), close = openWindow(at?.host ?? document.body, f, h, () => { clearTimeout(tm); this.auto.delete(id); }, at); let tm: any; if (!close) return true;
-    this.auto.set(id, close.close);
+    // Ein laufendes Gespräch wird nicht abgeschnitten
+    const busy = () => !!(close.el as any).busy?.(); this.auto.set(id, (soft) => { if (!soft || !busy()) close.close(); });
     // Wer das Fenster gerade benutzt, dem wird es nicht weggenommen
-    const s = +(f.close ?? 60), arm = () => { clearTimeout(tm); tm = setTimeout(close.close, s * 1000); }; if (self && s > 0) { arm(); close.el.addEventListener("pointerdown", arm); }
+    const s = +(f.close ?? 60), arm = () => { clearTimeout(tm); tm = setTimeout(() => (busy() ? arm() : close.close()), s * 1000); }; if (self && s > 0) { arm(); close.el.addEventListener("pointerdown", arm); }
     return true;
   }
   /** Jede HA-Karte kann ein Fenster öffnen: Navigation nach „#name“. */

@@ -347,3 +347,8 @@ test("reminders: evening button, devices and texts", async () => {
   assert.equal(F(now(18, 0)), 120); assert.equal(F(now(19, 0)), undefined); assert.equal(F(now(21, 0)), undefined);
   for (const m of src.matchAll(/^const NONE.*|^export const SUG.*/gm)) for (const q of m[0].matchAll(/"([A-ZÄÖÜ][^"]+)"/g)) assert.ok(q[1] in EN, q[1]);
 });
+test("camera: what was seen today", async () => {
+  const src = readFileSync("src/cam.ts", "utf8"), body = /export function merge\(raw: Seen\[\]\): Seen\[\] \{([\s\S]*?)\n\}/.exec(src)![1].replace(": Seen[] = []", " = []").replace("<string, number>", ""), merge = new Function("raw", body), m = 6e4;
+  assert.deepEqual(merge([{ k: "move", t: 0 }, { k: "person", t: 5e3 }, { k: "person", t: m }, { k: "move", t: 30 * m }, { k: "person", t: 60 * m }]).map((x: any) => [x.k, x.t / m]), [["person", 60], ["move", 30], ["person", 5e3 / m]]);
+  assert.deepEqual(merge([{ k: "move", t: 0 }, { k: "move", t: m }]).length, 1);
+});
