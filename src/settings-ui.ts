@@ -9,6 +9,8 @@ import { colors } from "./style.ts";
 import { modal, ui } from "./ui.ts";
 import { SLOTS, slotsOf } from "./auto.ts";
 import { HA_DESIGN } from "./design.js";
+import { openWindow } from "./window.ts";
+import { root } from "./extra.ts";
 export class RondoSettings extends LitElement {
   static properties = { hass: { attribute: false }, scope: { state: true }, every: { state: true } };
   declare hass: Hass; declare scope: Scope; declare every: boolean;
@@ -68,6 +70,7 @@ export class RondoSettings extends LitElement {
       ${live.server ? L("Bewegungsmelder sperren für", this.sel("lock", [30, 60, 120, 240, 480, 0].map((n) => [n, n ? (n < 60 ? `${n} ${t("Min.")}` : `${n / 60} ${t("Std.")}`) : t("Dauerhaft")])), "lock") : nothing}
       ${L("Gemeinsame Räume und Sperrdauer", html`<span class="mut">${t(live.server ? "Rondo-Integration aktiv" : "braucht die Rondo-Integration")}</span>`)}
       ${customElements.get("home-connect-card") ? L("Home Connect Card für Klima und Geräte nutzen", html`<button class="tog" role="switch" aria-label=${t("Home Connect Card für Klima und Geräte nutzen")} aria-checked=${this.v.hc_card} @click=${() => this.set("hc_card", !this.v.hc_card)}></button>`) : nothing}
+      ${live.reminders ? html`<h3>${t("Erinnerungen")}</h3>${L("Müll, Regen, Geräte, Termine, Fenster und Batterien", html`<button class="chip" @click=${() => { this.dispatchEvent(new Event("done")); openReminders(h); }}><ha-icon icon="mdi:bell-ring"></ha-icon>${t("Einrichten")}</button>`)}` : nothing}
       <h3>${t("Vorlage für Räume")}</h3><p class="mut">${t("Gilt für jede Raumkachel, egal welche Geräte im Raum sind. Im Editor eines Raums kannst du davon abweichen.")}</p>
       ${this.slots()}
       ${L("Knöpfe in der Raumkachel", this.seg("room_gap", [["keep", "Feste Plätze"], ["close", "Aufrücken"]]))}
@@ -86,6 +89,7 @@ export class RondoSettings extends LitElement {
     .tab{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px 10px;align-items:center;padding-bottom:10px;border-bottom:1px solid #292b30}.tab select{width:100%;min-width:0}.tab b{font-size:13px;font-weight:560;color:var(--mut)}
     @container (max-width:480px){.b{padding:8px 16px 24px}.tab{grid-template-columns:1fr 1fr}.tab span{grid-column:1/-1;margin-top:6px}.tab>span:first-child{display:none}.seg button{padding:0 9px}}`];
 }
+export function openReminders(h: Hass) { const at = root(); openWindow(at?.host ?? document.body, { kind: "remind" }, h, undefined, at); }
 export function openSettings(host: HTMLElement, hass: Hass) { const e = document.createElement("rondo-settings") as RondoSettings; e.hass = hass; return modal(host, e, t("Rondo-Einstellungen"), 640, 860); }
 /** Kleiner runder Knopf fürs Dashboard, öffnet die zentralen Einstellungen. */
 export class RondoSettingsCard extends HTMLElement {

@@ -20,7 +20,7 @@ export function root(): any { let r: any = document; for (const s of ["home-assi
 
 /** Aufbau des offenen Dashboards: Ansichten für die Navigationsleiste, freie Fenster zum Öffnen. */
 class Board {
-  key = ""; ready = false; views: Obj[] = []; frees: Obj[] = []; energy?: Obj; alerts?: Obj; cars: Obj[] = []; weather?: string; private c: any; private off?: () => void; private seen = new Map<string, any>(); private gen = 0;
+  key = ""; ready = false; /** Gibt es hier überhaupt eine Rondo-Karte, und steht unten eine Leiste? */ has = false; nav = false; views: Obj[] = []; frees: Obj[] = []; energy?: Obj; alerts?: Obj; cars: Obj[] = []; weather?: string; private c: any; private off?: () => void; private seen = new Map<string, any>(); private gen = 0;
   /** Läuft mit jeder Kachel mit, macht aber nur bei neuem Dashboard etwas. */
   connect(h: Hass) {
     if (!h?.connection || h.demo) return;
@@ -31,7 +31,7 @@ class Board {
     const key = (this.key = dash()), n = ++this.gen; let cfg: any;
     try { cfg = await this.c.sendMessagePromise({ type: "lovelace/config", url_path: key === "lovelace" ? null : key }); } catch { cfg = {}; }
     if (n !== this.gen) return;
-    this.energy = this.alerts = this.weather = undefined; this.cars = []; const note = (x: any) => { if (x.kind === "energy") this.energy ??= x; else if (x.kind === "alerts") this.alerts ??= x; else if (x.kind === "car" && x.device && !this.cars.some((y) => y.device === x.device)) this.cars.push(x); else if (!x.kind && H.dom(x.entity) === "weather") this.weather ??= x.entity; };
+    this.energy = this.alerts = this.weather = undefined; this.cars = []; this.has = this.nav = false; const note = (x: any) => { this.has = true; if (x.kind === "nav") this.nav = true; if (x.kind === "energy") this.energy ??= x; else if (x.kind === "alerts") this.alerts ??= x; else if (x.kind === "car" && x.device && !this.cars.some((y) => y.device === x.device)) this.cars.push(x); else if (!x.kind && H.dom(x.entity) === "weather") this.weather ??= x.entity; };
     const found: Obj[] = [], hide = new Set<string>(), walk = (x: any) => { if (!x || typeof x !== "object") return; if (x.type === "custom:rondo-card" && !x.demo) note(x); if (x.type === "custom:rondo-card" && x.kind === "trade" && !x.demo && Array.isArray(x.hide)) x.hide.forEach((id: string) => hide.add(id)); if (x.type === "custom:rondo-card" && x.kind === "window" && x.id) found.push(x); Object.values(x).forEach(walk); };
     walk(cfg.views); this.frees = found; live.hide = [...hide];
     this.views = (cfg.views ?? []).map((v: any, i: number) => ({ ...v, path: `/${key}/${v.path ?? i}`, i })).filter((v: any) => !v.subview && v.visible !== false && !(Array.isArray(v.visible) && !v.visible.some((u: any) => u.user === (document.querySelector("home-assistant") as any)?.hass?.user?.id)));
@@ -65,7 +65,9 @@ class Board {
     return true;
   }
   /** Jede HA-Karte kann ein Fenster öffnen: Navigation nach „#name“. */
-  private hash() { const id = decodeURIComponent(location.hash.slice(1)); if (!id || !this.frees.some((f) => f.id === id)) return; 
+  private hash() { const id = decodeURIComponent(location.hash.slice(1));
+    if (id === "rondo-reminders") { history.replaceState(history.state, "", location.pathname + location.search); const at = root(), h = (document.querySelector("home-assistant") as any)?.hass; if (h) openWindow(at?.host ?? document.body, { kind: "remind" }, h, undefined, at); return; }
+    if (!id || !this.frees.some((f) => f.id === id)) return; 
     // Kam der Aufruf aus einem offenen Fenster, geht es erst einen Schritt zurück. So bleibt dieses Fenster beim Schließen stehen.
     if (anyOpen() && !history.state?.rondoWindow) { addEventListener("popstate", () => this.open(id), { once: true }); return history.back(); }
     history.replaceState(history.state, "", location.pathname + location.search); this.open(id);

@@ -6,6 +6,7 @@ import { RondoExtra } from "./extra.ts";
 import { RondoPlan } from "./plan-view.ts";
 import { RondoCar } from "./car.ts";
 import { RondoSun } from "./sun.ts";
+import { RondoRemind, RondoReminders } from "./remind.ts";
 import { RondoRest, RondoRestHost } from "./rest.ts";
 import { RondoCarView } from "./car-view.ts";
 import { RondoValue } from "./value.ts";
@@ -22,7 +23,7 @@ import { RondoCalendar } from "./calendar.ts";
 import { t, setLang } from "./i18n.ts";
 import pkg from "../package.json";
 const def = (n: string, c: CustomElementConstructor) => { if (!customElements.get(n)) customElements.define(n, c); };
-def("rondo-card", RondoCard); def("rondo-chart", RondoChart); def("rondo-window", RondoWindow); def("rondo-extra", RondoExtra); def("rondo-plan", RondoPlan); def("rondo-therm", RondoTherm); def("rondo-therm-setup", RondoThermSetup); def("rondo-trade", RondoTrade); def("rondo-house", RondoHouse); def("rondo-power", RondoPower); def("rondo-trend", RondoTrend); def("rondo-trends", RondoTrends); def("rondo-media", RondoMedia); def("rondo-value", RondoValue); def("rondo-car", RondoCar); def("rondo-car-view", RondoCarView); def("rondo-rest", RondoRest); def("rondo-sun", RondoSun); def("rondo-rest-card", RondoRestHost); def("rondo-weather", RondoWeather); def("rondo-calendar", RondoCalendar); def("rondo-editor", RondoEditor as any); def("rondo-card-editor", RondoCardEditor); def("rondo-cards", RondoCards); def("rondo-settings", RondoSettings); def("rondo-settings-card", RondoSettingsCard);
+def("rondo-card", RondoCard); def("rondo-chart", RondoChart); def("rondo-window", RondoWindow); def("rondo-extra", RondoExtra); def("rondo-plan", RondoPlan); def("rondo-therm", RondoTherm); def("rondo-therm-setup", RondoThermSetup); def("rondo-trade", RondoTrade); def("rondo-house", RondoHouse); def("rondo-power", RondoPower); def("rondo-trend", RondoTrend); def("rondo-trends", RondoTrends); def("rondo-media", RondoMedia); def("rondo-value", RondoValue); def("rondo-car", RondoCar); def("rondo-car-view", RondoCarView); def("rondo-rest", RondoRest); def("rondo-sun", RondoSun); def("rondo-remind", RondoRemind); def("rondo-reminders", RondoReminders); def("rondo-rest-card", RondoRestHost); def("rondo-weather", RondoWeather); def("rondo-calendar", RondoCalendar); def("rondo-editor", RondoEditor as any); def("rondo-card-editor", RondoCardEditor); def("rondo-cards", RondoCards); def("rondo-settings", RondoSettings); def("rondo-settings-card", RondoSettingsCard);
 setLang({ language: document.documentElement.lang || navigator.language });
 ((window as any).customCards ??= []).push(
   { type: "rondo-card", name: "Rondo", description: t("Raum oder Gerät wählen"), preview: false, documentationURL: "https://github.com/IngoPodolak/Rondo-Card" },

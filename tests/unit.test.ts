@@ -341,3 +341,9 @@ test("Zeitstrahl: enge Zeichen weichen nach oben aus, erst danach wird gezählt"
   assert.deepEqual(F([[10, "a"], [60, "b"]]), [[10, false, 1, 1], [60, false, 1, 1]]); assert.deepEqual(F([[10, "a"], [18, "b"], [32, "a"]]), [[10, false, 1, 1], [18, true, 1, 1], [32, false, 1, 1]]);
   assert.deepEqual(F([[10, "a"], [15, "a"]]), [[10, false, 1, 2]]); assert.deepEqual(F([[10, "a"], [24, "a"]]), [[10, false, 1, 1], [24, true, 1, 1]]); assert.deepEqual(F([[10, "a"], [14, "b"], [19, "c"], [24, "b"]]), [[10, false, 1, 1], [14, true, 2, 3]]);
 });
+test("reminders: evening button, devices and texts", async () => {
+  (globalThis as any).navigator ??= { userAgent: "" };
+  const src = readFileSync("src/remind.ts", "utf8"), now = (h: number, m: number) => new Date(2026, 0, 5, h, m), F = new Function("now", "return " + /export function evening\(now: Date\)[^{]*(\{.*?\})\n/.exec(src)![1].replace(/^\{ const/, "(() => { const").replace(/\}$/, "})()"));
+  assert.equal(F(now(18, 0)), 120); assert.equal(F(now(19, 0)), undefined); assert.equal(F(now(21, 0)), undefined);
+  for (const m of src.matchAll(/^const NONE.*|^export const SUG.*/gm)) for (const q of m[0].matchAll(/"([A-ZÄÖÜ][^"]+)"/g)) assert.ok(q[1] in EN, q[1]);
+});

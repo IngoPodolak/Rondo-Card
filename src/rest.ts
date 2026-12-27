@@ -126,17 +126,20 @@ export class RondoRest extends LitElement {
 function HV(): string | undefined { let r: any = document; for (const s of ["home-assistant", "home-assistant-main", "ha-panel-lovelace", "hui-root"]) r = r?.querySelector(s)?.shadowRoot; for (const e of [r?.querySelector("hui-view-background"), r?.querySelector("hui-view-container"), r?.querySelector("hui-view"), document.documentElement]) { if (!e) continue; const c = getComputedStyle(e), v = c.backgroundImage !== "none" ? c.backgroundImage : c.getPropertyValue("--view-background") || c.getPropertyValue("--lovelace-background"), u = /url\([^)]*\)|(?:linear|radial)-gradient\(.*\)/.exec(v ?? "")?.[0]; if (u) return u; } return undefined; }
 
 let shown: RondoRestHost | undefined;
+/** Ebene der gerade sichtbaren Ruheansicht. Erinnerungen legen sich hinein. */
+export const restEl = (): HTMLElement | undefined => shown?.layer;
+const onReminder = (e: Event) => e.composedPath().some((x: any) => x?.localName === "rondo-remind");
 /** Die Karte im Dashboard: dauerhaft sichtbar oder unsichtbar wartend, bis niemand mehr tippt. */
 export class RondoRestHost extends LitElement {
   static properties = { hass: { attribute: false }, config: { attribute: false }, edit: { type: Boolean }, preview: { type: Boolean } };
-  declare hass: Hass; declare config: Obj; declare edit: boolean; declare preview: boolean; private tm: any; private el?: HTMLElement; private view?: RondoRest; private eat = 0;
+  declare hass: Hass; declare config: Obj; declare edit: boolean; declare preview: boolean; private tm: any; private el?: HTMLElement; get layer() { return this.el; } private view?: RondoRest; private eat = 0;
   private get always() { return this.config?.mode === "always"; }
   private get wait() { return Math.max(10, +(this.config?.after ?? 120)) * 1000; }
   private arm = () => { clearTimeout(this.tm); if (this.isConnected && !this.always && !this.edit && !this.preview) this.tm = setTimeout(() => this.rest(), this.wait); };
   /** Die erste Berührung weckt nur auf und löst darunter nichts aus. */
-  private touch = (e: Event) => { if (this.el) { e.preventDefault(); e.stopImmediatePropagation(); if (e.type === "pointerdown" || e.type === "keydown") { this.eat = Date.now(); this.wake(); } return; } if (Date.now() - this.eat < 600 && e.type !== "keydown") { e.preventDefault(); e.stopImmediatePropagation(); return; } if (e.type !== "click") this.arm(); };
+  private touch = (e: Event) => { if (this.el && onReminder(e)) return; if (this.el) { e.preventDefault(); e.stopImmediatePropagation(); if (e.type === "pointerdown" || e.type === "keydown") { this.eat = Date.now(); this.wake(); } return; } if (Date.now() - this.eat < 600 && e.type !== "keydown") { e.preventDefault(); e.stopImmediatePropagation(); return; } if (e.type !== "click") this.arm(); };
   /** Am PC zählt auch die Maus, am Wandpanel gibt es keine. */
-  private moved = 0; private move = (e: PointerEvent) => { if (e.pointerType !== "mouse" || Math.abs(e.movementX) + Math.abs(e.movementY) < 3 || Date.now() - this.moved < 1000) return; this.moved = Date.now(); if (this.el) this.eat = this.moved; this.wake(); };
+  private moved = 0; private move = (e: PointerEvent) => { if (e.pointerType !== "mouse" || Math.abs(e.movementX) + Math.abs(e.movementY) < 3 || Date.now() - this.moved < 1000) return; this.moved = Date.now(); if (this.el && onReminder(e)) return; if (this.el) this.eat = this.moved; this.wake(); };
   private EV = ["pointerdown", "pointerup", "touchstart", "touchend", "mousedown", "mouseup", "click", "wheel", "keydown"] as const;
   private over = () => { this.wake(true); };
   connectedCallback() { super.connectedCallback(); for (const e of this.EV) addEventListener(e, this.touch, { capture: true, passive: false }); addEventListener("pointermove", this.move, { passive: true }); addEventListener("rondo-window", this.over); addEventListener("location-changed", this.over); this.arm(); }
@@ -144,9 +147,9 @@ export class RondoRestHost extends LitElement {
   rest(now = false) {
     if (this.el || shown) return; const ok = Q.mayRest({ edit: this.edit || /[?&]edit=1/.test(location.search), hidden: document.hidden, free: freeOpen(), width: innerWidth, min: +(this.config.from ?? 700) }); if (!ok && !now) return this.arm();
     shut(); shown = this; const d = (this.el = document.createElement("div")), v = (this.view = document.createElement("rondo-rest") as any as RondoRest); v.full = true; v.hass = this.hass; v.config = this.config; d.append(v); d.setAttribute("popover", "manual"); d.setAttribute("role", "img"); d.setAttribute("aria-label", t("Ruheansicht, zum Aufwecken tippen"));
-    d.style.cssText = `position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;overflow:hidden;background:#000;z-index:99999;opacity:0;transition:opacity ${settings.anim === "off" ? 0 : 0.9}s`; document.body.append(d); try { (d as any).showPopover(); } catch { /* ältere Browser zeigen es über den Stapelwert */ } requestAnimationFrame(() => requestAnimationFrame(() => (d.style.opacity = "1")));
+    d.style.cssText = `position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;padding:0;border:0;overflow:hidden;background:#000;z-index:99999;opacity:0;transition:opacity ${settings.anim === "off" ? 0 : 0.9}s`; document.body.append(d); try { (d as any).showPopover(); } catch { /* ältere Browser zeigen es über den Stapelwert */ } requestAnimationFrame(() => requestAnimationFrame(() => (d.style.opacity = "1"))); dispatchEvent(new Event("rondo-rest"));
   }
-  private wake(fast = false) { const d = this.el; if (!d) { this.arm(); return; } this.el = undefined; this.view = undefined; shown = undefined; d.style.transition = `opacity ${fast || settings.anim === "off" ? 0 : 0.22}s`; d.style.pointerEvents = "none"; d.style.opacity = "0"; setTimeout(() => d.remove(), fast ? 0 : 260); this.arm(); }
+  private wake(fast = false) { const d = this.el; if (!d) { this.arm(); return; } this.el = undefined; this.view = undefined; shown = undefined; dispatchEvent(new Event("rondo-rest")); d.style.transition = `opacity ${fast || settings.anim === "off" ? 0 : 0.22}s`; d.style.pointerEvents = "none"; d.style.opacity = "0"; setTimeout(() => d.remove(), fast ? 0 : 260); this.arm(); }
   willUpdate(ch: Map<string, any>) { if (this.hass) setLang(this.hass); if (ch.has("config") || ch.has("edit") || ch.has("preview")) this.arm(); if (this.view) { this.view.hass = this.hass; if (ch.has("config")) this.view.config = this.config; } }
   updated() { const off = !this.edit && !this.preview && !this.always, host = (this.getRootNode() as ShadowRoot).host as HTMLElement; if (host && host.hidden !== off) { host.hidden = off; host.dispatchEvent(new CustomEvent("card-visibility-changed", { detail: { value: !off }, bubbles: true, composed: true })); } }
   render() {

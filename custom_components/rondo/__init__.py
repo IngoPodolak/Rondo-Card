@@ -29,6 +29,7 @@ from .const import CARD, DOMAIN, SIGNAL, SIGNAL_ENTITIES, STORE_KEY, STORE_VERSI
 from .covers import CoverView, ws_covers
 from .locks import Locks
 from .plans import HOUSE, PLAN, Plans
+from .remind import REMINDER, Reminders
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 MAX_ROOM = 64 * 1024
@@ -73,6 +74,7 @@ class Rondo:
         self.thermostats: dict[str, dict[str, Any]] = {}
         self.locks = Locks(hass, {}, self.save)
         self.plans = Plans(hass, {}, {}, {**HOUSE, "temps": dict(HOUSE["temps"])}, self.save)
+        self.reminders = Reminders(hass, self.save)
 
     async def load(self) -> None:
         """Read the store of Home Assistant."""
@@ -83,6 +85,8 @@ class Rondo:
         self.thermostats = data.get("thermostats", {})
         self.plans.data = data.get("plans", {})
         self.plans.run = data.get("run", {})
+        self.reminders.data = data.get("reminders", {})
+        self.reminders.run = data.get("reminded", {})
         if self.hass.config.units.temperature_unit == UnitOfTemperature.FAHRENHEIT:
             self.plans.house["temps"] = {"away": 64.0, "night": 62.0, "holiday": 60.0}
         self.plans.house.update(data.get("house", {}))
@@ -97,6 +101,8 @@ class Rondo:
             "run": self.plans.run,
             "house": self.plans.house,
             "thermostats": self.thermostats,
+            "reminders": self.reminders.data,
+            "reminded": self.reminders.run,
         }
 
     @callback
@@ -113,6 +119,7 @@ class Rondo:
                 area: {**config, "entity_id": registry.async_get_entity_id("climate", DOMAIN, f"room_{area}")}
                 for area, config in self.thermostats.items()
             },
+            "reminders": {"all": self.reminders.all, "active": self.reminders.active},
         }
 
     @callback
@@ -150,7 +157,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.services.async_register(
         DOMAIN, "set_house", _house, vol.Schema({vol.Optional("mode"): vol.In(MODES), vol.Optional("offset"): OFFSET})
     )
-    for command in (ws_causes, ws_covers, ws_room, ws_plans, ws_plan_state, ws_house, ws_thermostat):
+    for command in (ws_causes, ws_covers, ws_room, ws_plans, ws_plan_state, ws_house, ws_thermostat, ws_reminder, ws_remind_sources, ws_remind_answer):
         websocket_api.async_register_command(hass, command)
     hass.http.register_view(CoverView)
     await hass.http.async_register_static_paths(
@@ -180,10 +187,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: RondoEntry) -> bool:
     def _start(_hass: HomeAssistant) -> None:
         rondo.locks.start()
         rondo.plans.start()
+        rondo.reminders.start()
 
     entry.async_on_unload(async_at_started(hass, _start))
     entry.async_on_unload(rondo.locks.stop)
     entry.async_on_unload(rondo.plans.stop)
+    entry.async_on_unload(rondo.reminders.stop)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     async_dispatcher_send(hass, SIGNAL)
     return True
@@ -212,6 +221,8 @@ def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     def _send() -> None:
         try:
             data = _loaded(hass).shown()
+            may = connection.user.permissions.check_entity
+            data["reminders"]["active"] = [x for x in data["reminders"]["active"] if all(may(e, POLICY_READ) for e in x["entities"])]
         except HomeAssistantError:
             data = None
         connection.send_message(websocket_api.event_message(msg["id"], data))
@@ -342,4 +353,45 @@ def ws_thermostat(hass: HomeAssistant, connection: websocket_api.ActiveConnectio
     rondo.save()
     async_dispatcher_send(hass, SIGNAL_ENTITIES)
     async_dispatcher_send(hass, SIGNAL)
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "rondo/reminder", vol.Exclusive("save", "what"): REMINDER, vol.Exclusive("remove", "what"): str}
+)
+@websocket_api.require_admin
+@callback
+def ws_reminder(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Change or delete a reminder. Only administrators."""
+    reminders = _loaded(hass).reminders
+    if "save" in msg:
+        if msg["save"]["id"] not in reminders.data and len(reminders.data) >= 60:
+            connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, "Too many reminders")
+            return
+        reminders.put(msg["save"])
+    elif "remove" in msg:
+        reminders.drop(msg["remove"])
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "rondo/remind_sources"})
+@websocket_api.require_admin
+@callback
+def ws_remind_sources(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Tell which devices the suggestions can use."""
+    connection.send_result(msg["id"], _loaded(hass).reminders.sources())
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "rondo/remind_answer",
+        vol.Required("key"): str,
+        vol.Required("act"): vol.In(["done", "later", "mute", "seen"]),
+        vol.Optional("minutes"): vol.All(vol.Coerce(int), vol.Range(min=1, max=1440)),
+    }
+)
+@callback
+def ws_remind_answer(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Answer a reminder. Everybody at home may do that."""
+    _loaded(hass).reminders.answer(msg["key"], msg["act"], msg.get("minutes"))
     connection.send_result(msg["id"])
