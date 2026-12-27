@@ -16,7 +16,7 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, Context, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -129,6 +129,7 @@ class Plans:
         self._watch: CALLBACK_TYPE | None = None
         self._ours: dict[str, float] = {}
         self._started = False
+        self.context: Callable[[], Context] = Context
 
     # ---------- When ----------
     def _weekday(self, day: date) -> int:
@@ -380,7 +381,9 @@ class Plans:
 
     async def _call(self, domain: str, service: str, entity_id: str, **data: Any) -> None:
         self._ours[entity_id] = self.hass.loop.time()
-        await self.hass.services.async_call(domain, service, {ATTR_ENTITY_ID: entity_id, **data}, blocking=True)
+        await self.hass.services.async_call(
+            domain, service, {ATTR_ENTITY_ID: entity_id, **data}, blocking=True, context=self.context()
+        )
 
     @staticmethod
     def _thaw(run: dict[str, Any], at: datetime) -> None:

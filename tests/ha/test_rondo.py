@@ -375,3 +375,46 @@ async def test_detector_lock(home):
     home.hass.states.async_set("switch.lock", "on")
     await home.go(at(21, 12, 15))
     assert not home.rondo.locks.data
+
+
+async def causes(home, *ids):
+    return (await home.send("causes", entity_ids=list(ids)))["result"]["changes"]
+
+
+async def test_causes_of_changed_values(home, hass_admin_user):
+    hass, user = home.hass, Context(user_id=hass_admin_user.id)
+    await hass.services.async_call("climate", "set_temperature", {"entity_id": RAD, "temperature": 23}, blocking=True, context=user)
+    auto = Context()
+    hass.bus.async_fire("automation_triggered", {"name": "Evening", "entity_id": "automation.evening", "source": "state of binary_sensor.motion"}, context=auto)
+    await hass.services.async_call("light", "turn_on", {"entity_id": LAMP}, blocking=True, context=Context(parent_id=auto.id))
+    hass.states.async_set(COV, "closed", {"supported_features": 15, "current_position": 0})
+    await hass.async_block_till_done()
+    got = await causes(home, RAD, LAMP, COV)
+    assert [(c["k"], c["u"], c["v"]) for c in got[RAD]] == [("user", hass_admin_user.id, 23)]
+    assert [(c["k"], c["e"], c["n"], c["by"], c["s"]) for c in got[LAMP]] == [
+        ("automation", "automation.evening", "Evening", "state of binary_sensor.motion", "on")
+    ]
+    assert "k" not in got[COV][0]
+
+
+async def test_causes_join_steps_and_skip_gaps(home):
+    hass = home.hass
+    for position in (80, 60, 40):
+        hass.states.async_set(COV, "open", {"current_position": position})
+    hass.states.async_set(LAMP, "unavailable")
+    hass.states.async_set(LAMP, "off")
+    await hass.async_block_till_done()
+    got = await causes(home, COV, LAMP)
+    assert [c["v"] for c in got[COV]] == [40]
+    assert got[LAMP] == []
+
+
+async def test_causes_know_the_schedule_and_survive_a_restart(home):
+    await home.send("plans", save=[plan("cover", [COV], [{"t": 420, "v": 100}, {"t": 1080, "v": 0}])])
+    await home.go(at(21, 18, 5))
+    assert [c["k"] for c in (await causes(home, COV))[COV]] == ["plan"]
+    assert await home.hass.config_entries.async_reload(home.entry.entry_id)
+    await home.hass.async_block_till_done()
+    assert [c["k"] for c in (await causes(home, COV))[COV]] == ["plan"]
+    await home.go(at(31, 18, 10))
+    assert len(home.entry.runtime_data.causes.content()["changes"][COV]) <= 21

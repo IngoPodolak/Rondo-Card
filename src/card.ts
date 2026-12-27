@@ -7,6 +7,7 @@ import { applyLook, settings } from "./settings.ts";
 import { num, setLang, t } from "./i18n.ts";
 import { colors, looks, named } from "./style.ts";
 import { isBeside, openWindow, tick, windowFor } from "./window.ts";
+import { canTrend } from "./trends.ts";
 import { board, noDetails } from "./extra.ts";
 import { demo } from "./demo.ts";
 import { Foreign } from "./foreign.ts";
@@ -135,6 +136,8 @@ export class RondoCard extends LitElement {
     this._m = { k: x!.word + x!.ids.join(), fn: fns[(i + 1) % fns.length] }; this.rearm(); return true;
   }
   private rearm() { clearTimeout(this.tm); const s = settings.all.reset; if (s && this._m) this.tm = setTimeout(() => { if (this.g) this.rearm(); else this._m = undefined; }, s * 1000); }
+  /** Eigener Verlauf mit Auslösern, sonst der von Home Assistant. */
+  private trend(id?: string) { if (id && canTrend(this.hass, { entity: id })) openWindow(this, { kind: "trend", ids: [id], name: H.label(this.hass, id) }, this.hass); else this.more(id, "history"); }
   private more(id?: string, view?: string) { if (id) fire(this, "hass-more-info", { entityId: id, ...(view ? { view } : {}) }); }
   private act(a: Act, how: "tap" | "hold") {
     const c = this._c!, h = this.hass, s = settings.all, ids = a.x?.ids ?? primary(c, this.e.r);
@@ -158,10 +161,10 @@ export class RondoCard extends LitElement {
         const cfg = a.zone === "btn" && ids.length === 1 && !c.entity ? { entity: first } : c;
         if (a.zone === "btn" && !ids.length) return this.more(first);
         if (cfg === c && c.window && board.open(c.window)) return;
-        return windowFor(h, cfg) ? void openWindow(this, cfg === c ? this.raw_! : cfg, h) : this.more(first);
+        return windowFor(h, cfg) ? void openWindow(this, cfg === c ? this.raw_! : cfg, h) : ["switch", "input_boolean", "sensor", "binary_sensor", "fan"].includes(H.dom(first)) && canTrend(h, { entity: first }) ? this.trend(first) : this.more(first);
       }
       case "grow": if ((c.size ?? "row") === "row" && this.e.footer.length) this._open = !this._open; else if (c.size !== "large") { if (c.window && board.open(c.window)) return; if (windowFor(h, c)) openWindow(this, this.raw_!, h); else this.more(first); } return;
-      case "history": return this.more(x.word === "temperature" ? this.e.r.temp ?? first : first, "history");
+      case "history": return this.trend(x.word === "temperature" ? this.e.r.climate ?? this.e.r.temp ?? first : first);
       case "more-info": return this.more(first);
     }
   }
@@ -357,7 +360,7 @@ export class RondoCard extends LitElement {
     if (x.word) return nothing;
     if (!x.ids.length) return html`<div class="s flat"><span>${b.entity}</span><b>${t("Nicht gefunden")}</b></div>`;
     const id = x.ids[0], n = b.name ?? H.label(h, id);
-    if (H.dom(id) === "sensor") return html`<button class="s flat" @click=${() => !this.edit && this.more(id, "history")}><span><ha-icon .icon=${b.icon ?? x.icon}></ha-icon>${n}</span><b>${this.state(id)}</b></button>`;
+    if (H.dom(id) === "sensor") return html`<button class="s flat" @click=${() => !this.edit && this.trend(id)}><span><ha-icon .icon=${b.icon ?? x.icon}></ha-icon>${n}</span><b>${this.state(id)}</b></button>`;
     if (x.fns.length) return this.lamp(id, n, b);
     const on = !["scene", "script", "button", "input_button"].includes(H.dom(id)) && H.isOn(h, id);
     return html`<button class="s flat tg ${on ? "on" : ""}" style="--k:${named(b.color) ?? (H.dom(id) === "lock" ? "var(--re)" : "var(--bl)")}" aria-pressed=${on} @click=${() => { if (this.edit) return; this.haptic(); this.guard([id], b.confirm, n, () => H.toggle(this.hass, [id])); }}><span><ha-icon .icon=${b.icon ?? x.icon}></ha-icon>${n}</span><b>${["scene", "script", "button", "input_button"].includes(H.dom(id)) ? "" : this.state(id)}</b></button>`;

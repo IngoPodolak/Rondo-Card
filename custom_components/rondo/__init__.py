@@ -8,7 +8,7 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.auth.permissions.const import POLICY_CONTROL
+from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_url
 from homeassistant.components.http import StaticPathConfig
@@ -24,6 +24,7 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
+from .causes import KEY as CAUSES, Causes
 from .const import CARD, DOMAIN, SIGNAL, SIGNAL_ENTITIES, STORE_KEY, STORE_VERSION, URL
 from .locks import Locks
 from .plans import HOUSE, PLAN, Plans
@@ -69,11 +70,14 @@ class Rondo:
         self.store: Store[dict[str, Any]] = Store(hass, STORE_VERSION, STORE_KEY)
         self.rooms: dict[str, dict[str, Any]] = {}
         self.thermostats: dict[str, dict[str, Any]] = {}
+        self.causes = Causes(hass)
         self.locks = Locks(hass, {}, self.save)
         self.plans = Plans(hass, {}, {}, {**HOUSE, "temps": dict(HOUSE["temps"])}, self.save)
 
     async def load(self) -> None:
         """Read the store of Home Assistant."""
+        await self.causes.load()
+        self.plans.context = lambda: self.causes.own("plan")
         data = await self.store.async_load() or {}
         self.rooms = data.get("rooms", {})
         self.locks.data = data.get("locks", {})
@@ -147,7 +151,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.services.async_register(
         DOMAIN, "set_house", _house, vol.Schema({vol.Optional("mode"): vol.In(MODES), vol.Optional("offset"): OFFSET})
     )
-    for command in (ws_room, ws_plans, ws_plan_state, ws_house, ws_thermostat):
+    for command in (ws_causes, ws_room, ws_plans, ws_plan_state, ws_house, ws_thermostat):
         websocket_api.async_register_command(hass, command)
     await hass.http.async_register_static_paths(
         [StaticPathConfig(URL, str(Path(__file__).parent / "www"), cache_headers=True)]
@@ -178,6 +182,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: RondoEntry) -> bool:
         rondo.plans.start()
 
     entry.async_on_unload(async_at_started(hass, _start))
+    rondo.causes.start()
+    entry.async_on_unload(rondo.causes.stop)
     entry.async_on_unload(rondo.locks.stop)
     entry.async_on_unload(rondo.plans.stop)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -189,13 +195,16 @@ async def async_unload_entry(hass: HomeAssistant, entry: RondoEntry) -> bool:
     """Stop Rondo and write what is still pending."""
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
-    await entry.runtime_data.store.async_save(entry.runtime_data.content())
+    rondo = entry.runtime_data
+    await rondo.store.async_save(rondo.content())
+    await rondo.causes.store.async_save(rondo.causes.content())
     return True
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: RondoEntry) -> None:
     """Remove the stored data together with the integration."""
     await Store(hass, STORE_VERSION, STORE_KEY).async_remove()
+    await Store(hass, 1, CAUSES).async_remove()
 
 
 @websocket_api.websocket_command({vol.Required("type"): "rondo/subscribe"})
@@ -214,6 +223,26 @@ def ws_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection
     connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL, _send)
     connection.send_result(msg["id"])
     _send()
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "rondo/causes", vol.Required("entity_ids"): cv.entity_ids, vol.Optional("start", default=0): vol.Coerce(float)}
+)
+@callback
+def ws_causes(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Tell who or what changed devices. Everybody who may see them."""
+    causes, may = _loaded(hass).causes, connection.user.permissions.check_entity
+    connection.send_result(
+        msg["id"],
+        {
+            "since": causes.since,
+            "changes": {
+                entity: [c for c in causes.data.get(entity, []) if c["t"] >= msg["start"]]
+                for entity in msg["entity_ids"]
+                if may(entity, POLICY_READ)
+            },
+        },
+    )
 
 
 @websocket_api.websocket_command(

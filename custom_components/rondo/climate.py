@@ -332,4 +332,6 @@ class RoomThermostat(ClimateEntity, RestoreEntity):
             _LOGGER.warning("%s did not accept the new setting: %s", member, err)
 
     async def _call(self, member: str, service: str, **data: Any) -> None:
-        await self.hass.services.async_call("climate", service, {ATTR_ENTITY_ID: member, **data}, blocking=True)
+        await self.hass.services.async_call(
+            "climate", service, {ATTR_ENTITY_ID: member, **data}, blocking=True, context=self._rondo.causes.own("thermostat")
+        )
