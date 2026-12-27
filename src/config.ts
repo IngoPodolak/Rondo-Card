@@ -23,9 +23,9 @@ export const DEFAULTS: Record<string, Obj> = {
 /** Vorgaben einzelner Bausteine, sie stehen nicht in der Karte. */
 export const KIND: Record<string, Obj> = { rest: { mode: "idle", after: "120", from: "700", bg: "black" }, car: { bar: "soft", stage: "photo", body: "auto", paint: "silver" }, cam: { close: "180", talk: true } };
 /** Bausteine, die keine Kachel sind. */
-export const KINDS = ["nav", "chips", "window", "beside", "trade", "alerts", "energy", "playing", "values", "car", "rest", "sun", "cam"];
+export const KINDS = ["nav", "chips", "window", "beside", "trade", "alerts", "energy", "playing", "values", "car", "rest", "sun", "cam", "jobs"];
 /** Was die Integration liefert: Räume für alle Dashboards und das Ende von Sperren. Ohne sie bleibt beides leer. */
-export const live: { server: boolean; rooms: Record<string, Obj>; locks: Record<string, { until: string }>; plans: Record<string, any>; house?: Obj; sun?: Obj; thermostats: Record<string, Obj>; hide: string[]; reminders?: { all: Obj[]; active: any[] } } = { hide: [], server: false, rooms: {}, locks: {}, plans: {}, thermostats: {} };
+export const live: { server: boolean; rooms: Record<string, Obj>; locks: Record<string, { until: string }>; plans: Record<string, any>; house?: Obj; sun?: Obj; thermostats: Record<string, Obj>; hide: string[]; /** wann fertige Geräte abgehakt wurden */ jobs?: Record<string, string>; reminders?: { all: Obj[]; active: any[] } } = { hide: [], server: false, rooms: {}, locks: {}, plans: {}, thermostats: {} };
 export const ROOM_TILE = ["extra", "hide", "lights", "climate", "shade", "cover", "guard", "guard_on", "window"];
 export const ROOM_KEYS = ["name", "icon", "badge", "values", "slider", "buttons", "footer", "popup", ...ROOM_TILE];
 /** Felder, die ein Teil im gemeinsamen Raum belegt. */

@@ -293,3 +293,13 @@ async def test_sources(house):
     assert set(found["done"]) == {"sensor.dishwasher_state", "sensor.geschirrspueler"}
     assert found["battery"] == {"sensor.remote_battery": "Remote"}
     assert timedelta(0) < dt_util.utcnow() - at(21, 11)
+
+
+async def test_tick_off_an_appliance(house, hass_read_only_access_token):
+    """A finished appliance disappears on every screen, also when a guest ticks it off."""
+    assert (await house.send("job_done", key="sensor.dishwasher_state"))["success"]
+    assert set(house.rondo.shown()["jobs"]) == {"sensor.dishwasher_state"} == set(house.rondo.content()["jobs"])
+    house.rondo.jobs["sensor.old"] = (dt_util.utcnow() - timedelta(days=2)).isoformat()
+    await house.send("job_done", key="sensor.dishwasher_state")
+    assert "sensor.old" not in house.rondo.jobs
+    assert not (await house.send("job_done", key="sensor.nowhere"))["success"]

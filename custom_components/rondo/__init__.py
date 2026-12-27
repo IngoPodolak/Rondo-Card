@@ -75,6 +75,7 @@ class Rondo:
         self.locks = Locks(hass, {}, self.save)
         self.plans = Plans(hass, {}, {}, {**HOUSE, "temps": dict(HOUSE["temps"])}, self.save)
         self.reminders = Reminders(hass, self.save)
+        self.jobs: dict[str, str] = {}
 
     async def load(self) -> None:
         """Read the store of Home Assistant."""
@@ -87,6 +88,7 @@ class Rondo:
         self.plans.run = data.get("run", {})
         self.reminders.data = data.get("reminders", {})
         self.reminders.run = data.get("reminded", {})
+        self.jobs = data.get("jobs", {})
         if self.hass.config.units.temperature_unit == UnitOfTemperature.FAHRENHEIT:
             self.plans.house["temps"] = {"away": 64.0, "night": 62.0, "holiday": 60.0}
         self.plans.house.update(data.get("house", {}))
@@ -103,6 +105,7 @@ class Rondo:
             "thermostats": self.thermostats,
             "reminders": self.reminders.data,
             "reminded": self.reminders.run,
+            "jobs": self.jobs,
         }
 
     @callback
@@ -120,6 +123,7 @@ class Rondo:
                 for area, config in self.thermostats.items()
             },
             "reminders": {"all": self.reminders.all, "active": self.reminders.active},
+            "jobs": self.jobs,
         }
 
     @callback
@@ -157,7 +161,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.services.async_register(
         DOMAIN, "set_house", _house, vol.Schema({vol.Optional("mode"): vol.In(MODES), vol.Optional("offset"): OFFSET})
     )
-    for command in (ws_causes, ws_covers, ws_room, ws_plans, ws_plan_state, ws_house, ws_thermostat, ws_reminder, ws_remind_sources, ws_remind_answer):
+    for command in (ws_causes, ws_covers, ws_room, ws_plans, ws_plan_state, ws_house, ws_thermostat, ws_reminder, ws_remind_sources, ws_remind_answer, ws_job_done):
         websocket_api.async_register_command(hass, command)
     hass.http.register_view(CoverView)
     await hass.http.async_register_static_paths(
@@ -394,4 +398,21 @@ def ws_remind_sources(hass: HomeAssistant, connection: websocket_api.ActiveConne
 def ws_remind_answer(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Answer a reminder. Everybody at home may do that."""
     _loaded(hass).reminders.answer(msg["key"], msg["act"], msg.get("minutes"))
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "rondo/job_done", vol.Required("key"): cv.entity_id})
+@callback
+def ws_job_done(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Tick off a finished appliance on all screens. Everybody who may see it."""
+    if not connection.user.permissions.check_entity(msg["key"], POLICY_READ) or hass.states.get(msg["key"]) is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Unknown appliance")
+        return
+    rondo = _loaded(hass)
+    now = dt_util.utcnow()
+    # After half a day nobody shows the old end any more
+    rondo.jobs = {k: v for k, v in rondo.jobs.items() if now - datetime.fromisoformat(v) < timedelta(days=1)}
+    rondo.jobs[msg["key"]] = now.isoformat()
+    rondo.save()
+    async_dispatcher_send(hass, SIGNAL)
     connection.send_result(msg["id"])

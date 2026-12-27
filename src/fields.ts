@@ -7,7 +7,7 @@ import { board } from "./extra.ts";
 import { COLOR_OPTS } from "./style.ts";
 import { PAINTS } from "./pose.ts";
 import { BLOCKS } from "./quiet.ts";
-export interface Field { k: string; l: string; t: "select" | "seg" | "toggle" | "text" | "icon" | "entity" | "area" | "color" | "lamps" | "action" | "extra" | "hide" | "cards" | "view" | "ident" | "kinds" | "cals" | "cars" | "picks" | "cams"; o?: string[][]; d?: (h: Hass, id: string) => boolean; adv?: boolean; words?: string[][]; ph?: string; lock?: boolean }
+export interface Field { k: string; l: string; t: "select" | "seg" | "toggle" | "text" | "icon" | "entity" | "area" | "color" | "lamps" | "action" | "extra" | "hide" | "cards" | "view" | "ident" | "kinds" | "cals" | "cars" | "picks" | "cams" | "jobs"; o?: string[][]; d?: (h: Hass, id: string) => boolean; adv?: boolean; words?: string[][]; ph?: string; lock?: boolean }
 export const ACTIONS = [["toggle", "Schalten"], ["mode", "Funktion wechseln"], ["grow", "Vergrößern"], ["popup", "Pop-up"], ["history", "Verlauf"], ["more-info", "HA-Details"], ["none", "Nichts"]];
 export const PARTS: { p: Sel["part"]; n: string; i: string }[] = [
   { p: "icon", n: "Symbol", i: "mdi:shape-outline" }, { p: "badge", n: "Badges", i: "mdi:bell-badge" }, { p: "name", n: "Name und Werte", i: "mdi:format-title" },
@@ -22,6 +22,7 @@ export function fields(s: Sel, v: Obj, c: Obj, h: Hass): Field[] {
       case "chips": return [{ k: "stretch", l: "Große Knöpfe über die ganze Breite", t: "toggle" }];
       case "alerts": return [{ k: "auto", l: "Selbst nach Störungen suchen", t: "seg", o: [["true", "Ja"], ["false", "Nein"]] }];
       case "playing": case "sun": return [];
+      case "jobs": return [{ k: "hide", l: "Diese Geräte zeigen", t: "jobs" }, { k: "idle", l: "Auch zeigen, was gerade ruht", t: "toggle" }];
       case "cam": return [{ k: "cameras", l: "Kameras", t: "cams" }, { k: "name", l: "Name", t: "text", ph: "Name der Kamera" }, { k: "icon", l: "Symbol", t: "icon" }, { k: "size", l: "Größe", t: "seg", o: [["row", "Zeile, klappt auf"], ["large", "Immer ausgeklappt"]] }, ...(c.size === "large" ? [] : [{ k: "start", l: "Beim Laden", t: "seg", o: [["closed", "Eingeklappt"], ["open", "Ausgeklappt"]] } as Field]),
         { k: "bell", l: "Fenster öffnet sich, wenn es klingelt", t: "entity", ph: "nie, nur von Hand", d: (_h, id) => ["binary_sensor", "event", "input_boolean", "button", "input_button"].includes(dom(id)) }, ...(c.bell ? [{ k: "close", l: "Schließt von selbst", t: "select", o: [["30", "nach 30 Sekunden"], ["60", "nach 1 Minute"], ["180", "nach 3 Minuten"], ["state", "wenn der Zustand endet"], ["0", "nie"]] } as Field] : []),
         { k: "lock", l: "Türöffner, fragt immer nach", t: "entity", ph: "Automatisch", words: [["none", "kein Türöffner"]], d: (_h, id) => dom(id) === "lock" }, { k: "replies", l: "Schnelle Antworten", t: "entity", ph: "Automatisch", words: [["none", "keine"]], d: (_h, id) => ["select", "input_select"].includes(dom(id)) }, { k: "talk", l: "Sprechen anbieten", t: "toggle" }];
