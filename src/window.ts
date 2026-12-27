@@ -18,7 +18,7 @@ import { carState } from "./car.ts";
 import { car } from "./vehicle.ts";
 
 const TR: Record<string, [string, string, string]> = { heat: ["Heizung", "mdi:radiator", "var(--or)"], cover: ["Beschattung", "mdi:window-shutter", "var(--bl)"], light: ["Licht", "mdi:lightbulb", "var(--ye)"], open: ["Fenster und Türen", "mdi:shield-home", "var(--gr)"] };
-const HC = "home-connect-card", OWN = ["light", "cover", "climate", "fan", "humidifier", "media_player", "water_heater", "weather", "calendar"], HCD = ["climate", "humidifier", "vacuum", "lawn_mower"];
+const HC = "home-connect-card", EFC = "energy-flow-price-card", OWN = ["light", "cover", "climate", "fan", "humidifier", "media_player", "water_heater", "weather", "calendar"], HCD = ["climate", "humidifier", "vacuum", "lawn_mower"];
 export const useHc = (h: Hass) => !h.demo && settings.all.hc_card !== false && !!customElements.get(HC);
 /** Gibt es für diese Kachel ein eigenes Fenster? Schlösser und Tore bleiben bei der Detailansicht von Home Assistant. */
 export function windowFor(h: Hass, c: Obj): boolean {
@@ -108,8 +108,8 @@ export class RondoWindow extends LitElement {
     return el;
   }
   private get embeds() { return !!(customElements.get(HC) as any)?.embeds; }
-  /** Freies Fenster mit genau einer großen Home Connect Card: deren Kopfzeile ist die des Fensters. */
-  private solo(c: Obj): Obj | undefined { const l = (c.cards ?? []).filter((x: Obj) => x.type === "custom:" + HC && x.layout !== "compact"); return this.embeds && l.length === 1 ? { ...l[0], embedded: true } : undefined; }
+  /** Freies Fenster mit genau einer großen Home Connect Card oder Stromkarte: deren Kopfzeile ist die des Fensters. */
+  private solo(c: Obj): Obj | undefined { const can = (n: string) => !!(customElements.get(n) as any)?.embeds, l = (c.cards ?? []).filter((x: Obj) => (x.type === "custom:" + HC && x.layout !== "compact" && can(HC)) || (x.type === "custom:" + EFC && ["modern", "mirror"].includes(x.layout) && can(EFC))); return l.length === 1 ? { ...l[0], embedded: true } : undefined; }
   /** Knöpfe aus der Kopfzeile der Home Connect Card. Ein Türschloss fragt immer erst nach. */
   private press(el: any, a: Obj) { clearTimeout(this.st); if (a.act === "vlock" && this._sure !== a.act) { this._sure = a.act; this.st = setTimeout(() => (this._sure = undefined), 6000); return; } this._sure = undefined; el.headerAction(a.act); }
   private dev(id: string, area?: string) { return useHc(this.hass) && (H.appliance(this.hass, id) || ["humidifier", "vacuum", "lawn_mower"].includes(H.dom(id))) ? this.hc(id, true) : this.tile({ entity: id }, area); }
