@@ -10,17 +10,17 @@ export function cars(h: Hass): string[] {
   const m = new Map<string, E[]>(); for (const x of Object.values<any>(h.entities ?? {})) if (x.device_id && h.states[x.entity_id]) { const l = m.get(x.device_id); const e = entry(h, x); if (l) l.push(e); else m.set(x.device_id, [e]); }
   return [...m].filter(([, l]) => { if (l.some((e) => ["vacuum", "lawn_mower"].includes(e.d))) return false; const n = (r: RegExp) => l.filter((e) => r.test(e.k)).length; return n(/odometer|mileage|kilometerstand|reichweite|_range|range_|fuel|kraftstoff|tankinhalt|tank_(level|primary)/) >= 1 && n(/odometer|mileage|kilometerstand|reichweite|range|fuel|kraftstoff|tankinhalt|tank_(level|primary)|state_of_charge|charging_connector|ladestatus|door|tur_|window|fenster|tire|reifen/) >= 3; }).map(([d]) => d);
 }
-const POS: [string, RegExp][] = [["vorn links", /front_?left|left_?front|vorne?_?links|links_?vorn|fahrerseite_vorn/], ["vorn rechts", /front_?right|right_?front|vorne?_?rechts|rechts_?vorn|beifahrerseite_vorn/], ["hinten links", /rear_?left|left_?(back|rear)|hinten_?links|links_?hinten|(?<!bei)fahrerseite_hinten/], ["hinten rechts", /rear_?right|right_?(back|rear)|hinten_?rechts|rechts_?hinten|beifahrerseite_hinten/]];
+const POS: [string, RegExp][] = [["vorn links", /front_?left|left_?front|vorne?_?links|links_?vorn|(?<!bei)fahrerseite_vorn/], ["vorn rechts", /front_?right|right_?front|vorne?_?rechts|rechts_?vorn|beifahrerseite_vorn/], ["hinten links", /rear_?left|left_?(back|rear)|hinten_?links|links_?hinten|(?<!bei)fahrerseite_hinten/], ["hinten rechts", /rear_?right|right_?(back|rear)|hinten_?rechts|rechts_?hinten|beifahrerseite_hinten/]];
 const pos = (k: string) => POS.find(([, r]) => r.test(k))?.[0];
 export type Part = "door" | "window" | "trunk" | "hood" | "roof";
 const part = (k: string): Part => (/trunk|tailgate|boot|kofferraum|heckklappe|liftgate|hatch/.test(k) ? "trunk" : /hood|bonnet|motorhaube|frunk/.test(k) ? "hood" : /roof|dach|cabrio|convertible/.test(k) ? "roof" : /window|fenster/.test(k) ? "window" : "door");
-export interface Service { kind: "oil" | "check" | "insp" | "gen"; days?: number; date?: number; km?: number; due: boolean; soon: boolean; id: string }
+export interface Service { kind: "oil" | "check" | "insp" | "gen" | "brake" | "other"; /** Text der Integration, falls Rondo die Wartung nicht kennt */ name?: string; /** nur auf den Monat genau */ month?: boolean; days?: number; date?: number; km?: number; due: boolean; soon: boolean; id: string }
 export interface Tile { n: string; v: string; id: string; i: string; c: string }
 export interface Car {
   soc?: number; socId?: string; fuel?: number; fuelId?: string; litres?: number; ev?: number; gas?: number; range?: number; drive: "ev" | "phev" | "ice"; odo?: number; odoId?: string;
   charging: boolean; plugged: boolean; kw?: number; end?: number; target?: number; chargeId?: string; sw?: { id: string; on: boolean };
   lock?: { id: string; ctl: boolean; locked?: boolean; since?: string }; opens: { part: Part; pos?: string; open: boolean; id: string }[]; climate?: { id: string; on: boolean }; climateOn: boolean; moving: boolean;
-  at?: { id: string; s: string; since?: string }; pic?: string; outside?: Tile; tiles: { k: string; v: number; u: string; id: string }[]; service: Service[]; ids: string[];
+  at?: { id: string; s: string; since?: string }; pic?: string; outside?: Tile; /** Letzte Meldung des Autos, wenn die Integration sie nennt */ asOf?: number; notes?: { n: number; text: string; id: string }; tiles: { k: string; v: number; u: string; id: string; at?: number }[]; service: Service[]; ids: string[];
 }
 const cap = (v: number) => Math.min(100, Math.max(0, v));
 export function car(h: Hass, c: Obj): Car {
@@ -53,15 +53,24 @@ export function car(h: Hass, c: Obj): Car {
   const tr = pick((e) => e.d === "device_tracker" && e.ok); if (tr) o.at = { id: tr.id, s: tr.s.state, since: tr.s.last_changed };
   const mv = pick((e) => B(e) && e.ok && (e.dc === "moving" || /driving|in_?motion|is_?moving|trip_?active|fahrt_?aktiv|fahrend/.test(e.k)) && !/mode|modus|assist/.test(e.k)); o.moving = mv?.s.state === "on";
   o.pic = c.picture ?? pick((e) => e.d === "image" && e.ok && !!e.s.attributes.entity_picture && !/qr|map|karte/.test(e.k))?.s.attributes.entity_picture;
-  const T = (k: string, e?: E) => { const v = val(e); if (v !== undefined) o.tiles.push({ k, v, u: e!.u, id: e!.id }); };
+  const told = (e?: E) => { const x = Date.parse(e?.s?.attributes?.timestamp); return isNaN(x) ? undefined : x; };
+  const T = (k: string, e?: E, u = e?.u) => { const v = val(e), at = told(e); if (v !== undefined) o.tiles.push({ k, v, u: u!, id: e!.id, ...(at && now - at > 6048e5 ? { at } : {}) }); };
+  o.asOf = Math.max(0, ...[o.lock?.id, ...o.opens.map((x) => x.id), o.odoId].map((id) => told(L.find((e) => e.id === id)) ?? 0)) || undefined;
   T("outside", pick((e) => S(e) && e.dc === "temperature" && /outside|aussen|ambient|exterior|outdoor/.test(e.k))); if (o.drive !== "ev") T("fuel", pick((e) => S(e) && /l\/100/i.test(e.u))); if (o.drive !== "ice") T("power", pick((e) => S(e) && /kwh\/100/i.test(e.u)));
   T("oil", pick((e) => S(e) && pct(e) && /oil|olstand|ol_?level|motorol/.test(e.k) && !/service|inspection|wechsel/.test(e.k))); const ty = all((e) => S(e) && (e.dc === "pressure" || /bar|psi|kpa/i.test(e.u)) && /tire|tyre|reifen|wheel|rad/.test(e.k)).filter((e) => val(e) !== undefined); if (ty.length) T("tire", ty.reduce((a, b) => (val(b)! < val(a)! ? b : a)));
+  T("month", pick((e) => S(e) && far(e) && /dieser_monat|this_month|monthly_sum_length/.test(e.k))); T("week", pick((e) => S(e) && /pro_woche|per_week|weekly_distance/.test(e.k) && !/langzeit|long_?term/.test(e.k)), "km");
+  T("volt", pick((e) => S(e) && e.dc === "voltage" && /12_?v|starter|boardnet|bordnetz|batter/.test(e.k) && !/hv|high_?volt|traction/.test(e.k))); T("cool", pick((e) => S(e) && e.dc === "temperature" && /coolant|kuhlmittel|kuhlwasser/.test(e.k)));
+  const cc = pick((e) => S(e) && e.ok && /check_control/.test(e.k)), cn = val(cc); if (cn !== undefined) o.notes = { n: cn, id: cc!.id, text: (cc!.s.attributes.items ?? []).map((x: any) => x?.title ?? x?.text ?? "").filter(Boolean).join(", ") };
   // Service
   const M = new Map<string, Service>();
   for (const e of all((x) => S(x) && x.ok && /inspection|inspektion|service|wartung|olwechsel|oil_|cbs|_hu_|tuv|abgas|vehicle_?check/.test(x.k) && !/threshold|schwellwert|anzahl|count|meldungen|condition_based|teleservice|verfugbarkeit|level|stand_/.test(x.k))) {
     const kind = /oil|olwechsel/.test(e.k) ? "oil" : /_hu_|tuv|abgas|vehicle_?check/.test(e.k) ? "check" : /inspection|inspektion/.test(e.k) ? "insp" : "gen", x = M.get(kind) ?? { kind, due: false, soon: false, id: e.id } as Service; M.set(kind, x);
     if (["timestamp", "date"].includes(e.dc)) { x.date = ts(e); x.id = e.id; } else if (e.dc === "duration" || e.u === "d") { const v = val(e); if (v !== undefined) x.date = now + v * ({ d: 864e5, h: 36e5, w: 6048e5, months: 2592e6 } as Obj)[e.u || "d"]; } else if (far(e) || /distanz|distance|km/.test(e.k)) x.km = val(e);
   }
-  for (const x of M.values()) { if (x.date === undefined && x.km === undefined) continue; if (x.date !== undefined) x.days = Math.round((x.date - now) / 864e5); x.due = (x.days !== undefined && x.days <= 0) || (x.km !== undefined && x.km < 0); x.soon = !x.due && ((x.days ?? 99) <= 30 || (x.km ?? 9e9) <= 1000); o.service.push(x); }
+  // Manche Integrationen liefern alle Wartungen als Liste an einem Sensor. Sie ist genauer als die einzelne Strecke.
+  const list = L.find((e) => e.ok && Array.isArray(e.s.attributes.items) && /condition_based|cbs|service/.test(e.k) && !/check_control/.test(e.k)); const late = new Set<Service>();
+  if (list?.s.attributes.items.length) { M.clear(); for (const i of list.s.attributes.items) { const n = String(i?.title ?? "").trim(), k = norm(n), kind: Service["kind"] = /oil|ol_|olwechsel|motorol/.test(k) ? "oil" : /brake_?fluid|bremsfl/.test(k) ? "brake" : /vehicle_?check|inspe[ck]tion|fahrzeug_?check/.test(k) && !/statut|legal|gesetz/.test(k) ? "insp" : /statut|legal|gesetz|tuv|hauptunters|_hu_|exhaust|emission|abgas/.test(k) ? "check" : "other"; if (!n) continue;
+    const d = /^(\d{4})-(\d{2})(?:-(\d{2}))?/.exec(String(i.date ?? "")), r = parseFloat(i.unitOfLengthRemaining), x: Service = { kind, id: list.id, due: false, soon: false, ...(kind === "other" ? { name: n } : {}), ...(d ? (d[3] ? { date: +new Date(+d[1], +d[2] - 1, +d[3]) } : { date: +new Date(+d[1], +d[2], 0), month: true }) : {}), ...(isNaN(r) ? {} : { km: r }) }; if (/overdue|uberfallig/.test(norm(i.status))) late.add(x); M.set(kind === "other" ? k : kind, x); } }
+  for (const x of M.values()) { if (x.date === undefined && x.km === undefined && !late.has(x)) continue; if (x.date !== undefined) x.days = Math.round((x.date - now) / 864e5); x.due = late.has(x) || (x.days !== undefined && x.days <= 0) || (x.km !== undefined && x.km < 0); x.soon = !x.due && ((x.days ?? 99) <= 30 || (x.km ?? 9e9) <= 1000); o.service.push(x); }
   o.service.sort((a, b) => +b.due - +a.due || (a.days ?? 9e9) - (b.days ?? 9e9)); return o;
 }

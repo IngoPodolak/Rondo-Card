@@ -11,11 +11,11 @@ const BASE = new URL("car/", import.meta.url).href, Q = new URL(import.meta.url)
 export const still = (b: Body, p: string) => `${BASE}${b}-${p}.webp${Q}`;
 let lib: Promise<any> | undefined; const data = new Map<string, Promise<ArrayBuffer>>();
 const scene = () => (lib ??= import(`${BASE}car3d.js${Q}`).catch((e) => { lib = undefined; throw e; }));
-const model = (b: Body) => { let m = data.get(b); if (!m) { m = fetch(`${BASE}${b}.glb${Q}`).then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.arrayBuffer(); }); data.set(b, m); m.catch(() => data.delete(b)); } return m; };
+const model = (b: string) => { let m = data.get(b); if (!m) { m = fetch(/[/.]/.test(b) ? b : `${BASE}${b}.glb${Q}`).then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.arrayBuffer(); }); data.set(b, m); m.catch(() => data.delete(b)); } return m; };
 const calm = globalThis.matchMedia?.("(prefers-reduced-motion:reduce)");
 export class RondoCarView extends LitElement {
-  static properties = { hass: { attribute: false }, car: { attribute: false }, body: {}, paint: {}, pic: {}, _on: { state: true }, _bad: { state: true } };
-  declare hass: Hass; declare car: Car; declare body: Body; declare paint: string; declare pic?: string; declare _on?: boolean; declare _bad?: boolean;
+  static properties = { hass: { attribute: false }, car: { attribute: false }, body: {}, paint: {}, pic: {}, model: {}, _on: { state: true }, _bad: { state: true } };
+  declare hass: Hass; declare car: Car; declare body: Body; declare paint: string; declare pic?: string; declare model?: string; declare _on?: boolean; declare _bad?: boolean;
   private s?: any; private seen = false; private near = false; private keys = ""; private had: string[] = []; private locked?: boolean; private run = 0; private g?: [number, number, number]; private tm: any[] = []; private io?: IntersectionObserver; private ro?: ResizeObserver; private list: Tag[] = [];
   private anim = () => { this.mood(); this.keys = ""; this.requestUpdate(); };
   connectedCallback() {
@@ -32,16 +32,16 @@ export class RondoCarView extends LitElement {
   private mood() { if (!this.s) return; this.s.calm = settings.anim !== "full" || this.jump; this.s.rest(!this.near); }
   private fit() { const c = this.renderRoot?.querySelector("canvas"); if (c && this.s && c.clientWidth) this.s.size(c.clientWidth, c.clientHeight); }
   private async start() {
-    if (this.seen || this._bad || !this.body) return; this.seen = true; const run = ++this.run, b = this.body;
+    if (this.seen || this._bad || !this.body) return; this.seen = true; const run = ++this.run, b = this.body, own = this.model;
     try {
-      const [{ CarScene }, buf] = await Promise.all([scene(), model(b)]); await this.updateComplete; if (run !== this.run || !this.isConnected) return;
+      const [{ CarScene }, buf] = await Promise.all([scene(), model(own || b)]); await this.updateComplete; if (run !== this.run || !this.isConnected) return;
       const c = document.createElement("canvas"); c.addEventListener("webglcontextlost", () => { if (run === this.run) { this.stop(); this._bad = true; } }); this.renderRoot.querySelector(".cv")!.replaceChildren(c);
-      const s = new CarScene(c, { paint: PAINTS[this.paint][1], dark: true, type: b }); this.s = s; await s.load(buf.slice(0)); if (run !== this.run) return;
+      const s = new CarScene(c, { paint: PAINTS[this.paint][1], dark: true, type: b }); this.s = s; await s.load(buf.slice(0), !!own); if (run !== this.run) return;
       s.onframe = () => this.place(); this.mood(); this.fit(); this.keys = ""; this.show(true); this._on = true;
     } catch (e) { if (run === this.run) { console.warn("Rondo 3D", e); this.stop(); this._bad = true; } }
   }
-  willUpdate(ch: Map<string, any>) { if (ch.has("body") && ch.get("body")) { this.stop(); this._bad = false; } this.list = this.car ? pose(this.car, this.body).tags : []; }
-  updated(ch: Map<string, any>) { if (ch.has("body") && this.near) void this.start(); if (ch.has("paint")) this.s?.paint(PAINTS[this.paint][1]); this.show(); }
+  willUpdate(ch: Map<string, any>) { if ((ch.has("body") && ch.get("body")) || (ch.has("model") && this.hasUpdated)) { this.stop(); this._bad = false; } this.list = this.car ? pose(this.car, this.body).tags : []; }
+  updated(ch: Map<string, any>) { if ((ch.has("body") || ch.has("model")) && this.near) void this.start(); if (ch.has("paint")) this.s?.paint(PAINTS[this.paint][1]); this.show(); }
   private show(first = false) {
     const s = this.s; if (!s?.ready || !this.car) return; const x = pose(this.car, this.body), key = JSON.stringify([x.pose, x.tags]), L = this.car.lock?.locked;
     if (key !== this.keys) { this.keys = key; const names = x.tags.map((q) => q.spot), fresh = x.tags.find((q) => !this.had.includes(q.spot)); this.had = names; s.set(x.pose, (fresh ?? x.tags[0])?.view ?? x.rest, first || this.jump); }
@@ -58,7 +58,7 @@ export class RondoCarView extends LitElement {
   private up = () => { this.g = undefined; if (this.moved) this.tm.push(setTimeout(() => (this.moved = false), 60)); };
   private word(q: Tag) { if (q.good) return this.car.charging ? [t("Lädt"), this.car.kw ? `${num(this.car.kw, 1)} kW` : ""].filter(Boolean).join(", ") : t("Eingesteckt"); const a = q.part === "door" ? (q.pos ? t(q.pos) : t("Tür")) : t(({ window: "Fenster", trunk: "Kofferraum", hood: "Motorhaube", roof: "Verdeck" } as Record<string, string>)[q.part!]); return `${a[0].toUpperCase()}${a.slice(1)} ${t("offen")}`; }
   render() {
-    if (!this.car || !this.body) return nothing; const p = this._bad && this.pic ? this.pic : still(this.body, this.paint);
+    if (!this.car || !this.body) return nothing; const p = (this._bad || this.model) && this.pic ? this.pic : still(this.body, this.paint);
     return html`<div class="s ${this._on ? "on" : ""}" @pointerdown=${this.down} @pointermove=${this.move} @pointerup=${this.up} @pointercancel=${this.up}><img alt="" src=${p} draggable="false"><div class="cv" aria-hidden="true"></div>${this._on ? this.list.map((q) => html`<span class="tg ${q.good ? "gn" : ""}" data-s=${q.spot}>${this.word(q)}</span>`) : nothing}</div>`;
   }
   static styles = [colors, css`:host{display:block;position:relative}.s{position:absolute;inset:0;touch-action:pan-y;cursor:grab;overflow:hidden}.s:active{cursor:grabbing}.cv,canvas,img{position:absolute;inset:0;width:100%;height:100%;display:block}img{object-fit:contain;transition:opacity .3s;pointer-events:none}.cv{opacity:0;transition:opacity .3s;mask:linear-gradient(90deg,#0000,#000 9%,#000 91%,#0000),linear-gradient(#000 80%,#0000);mask-composite:intersect;-webkit-mask:linear-gradient(90deg,#0000,#000 9%,#000 91%,#0000),linear-gradient(#000 80%,#0000);-webkit-mask-composite:source-in;mask-composite:intersect}.on .cv{opacity:1}.on img{opacity:0}
