@@ -45,8 +45,8 @@ const heats = (r: Row) => { const a = r.a, act = a.hvac_action; return act ? ["h
 const on = (r: Row) => r.s === "on", mark = (h: Hass, c: Cause, x: Partial<Mark>, name = ""): Mark => ({ t: c.t, c: LOOK[c.k][1], icon: LOOK[c.k][0], i: c.i, what: what(h, c, name), who: c.n, guess: c.guess, ...x });
 const unit = (h: Hass, id: string) => String(H.attr(h, id).unit_of_measurement ?? ""), stat = (h: Hass, id?: string) => !!id && H.dom(id) === "sensor" && !!H.attr(h, id).state_class;
 const degree = (h: Hass) => h.config?.unit_system?.temperature ?? "°C";
-/** Melder eines Raums: Präsenz, eigenes Lichtobjekt und Sperre gehören zusammen. */
-const detectors = (r: H.Room) => ({ ids: [...r.motion, ...r.relays, ...r.guards], solve: (C: Cause[], R: Rows, to: number) => { const S = (l: string[], ok = on) => l.flatMap((id) => spans(R[id] ?? [], ok, to)); return infer(C, S(r.motion), S(r.relays), S(r.guards, (x) => x.s === (r.inv ? "off" : "on"))); } });
+/** Melder eines Raums: Präsenz und Sperre gehören zusammen. */
+const detectors = (r: H.Room) => ({ ids: [...r.motion, ...r.guards], solve: (C: Cause[], R: Rows, to: number) => { const S = (l: string[], ok = on) => l.flatMap((id) => spans(R[id] ?? [], ok, to)); return infer(C, S(r.motion), S(r.guards, (x) => x.s === (r.inv ? "off" : "on"))); } });
 /** Was für einen Raum, ein Gerät oder mehrere gezeigt wird. `long`: auch 30 Tage sind möglich. */
 export interface Plan { ids: string[]; long: boolean; make(r: Rows, from: number, to: number, C: Cause[]): Trend }
 export function planOf(h: Hass, c: Obj): Plan | undefined {

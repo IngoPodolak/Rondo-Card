@@ -384,6 +384,7 @@ async def causes(home, *ids):
 
 
 async def test_causes_of_changed_values(recorder_mock, home, hass_admin_user):
+    home.freezer.tick(600)
     hass, user = home.hass, Context(user_id=hass_admin_user.id)
     await hass.services.async_call("climate", "set_temperature", {"entity_id": RAD, "temperature": 23}, blocking=True, context=user)
     auto = Context()
@@ -401,6 +402,7 @@ async def test_causes_of_changed_values(recorder_mock, home, hass_admin_user):
 
 
 async def test_causes_join_steps_and_skip_gaps(recorder_mock, home):
+    home.freezer.tick(600)
     hass = home.hass
     for position in (80, 60, 40):
         hass.states.async_set(COV, "open", {"current_position": position})
@@ -423,6 +425,7 @@ async def test_causes_know_the_schedule_and_keep_nothing(recorder_mock, home, ha
 
 
 async def test_causes_do_not_blame_people_for_the_device(recorder_mock, home, hass_admin_user):
+    home.freezer.tick(600)
     hass, user = home.hass, Context(user_id=hass_admin_user.id)
     await hass.services.async_call("climate", "set_temperature", {"entity_id": RAD, "temperature": 23}, blocking=True, context=user)
     home.freezer.tick(30)
@@ -432,6 +435,7 @@ async def test_causes_do_not_blame_people_for_the_device(recorder_mock, home, ha
 
 
 async def test_causes_of_a_new_brightness(recorder_mock, home, hass_admin_user):
+    home.freezer.tick(600)
     hass = home.hass
     hass.states.async_set(LAMP, "on", {"mark": 1})
     home.freezer.tick(300)
@@ -440,6 +444,17 @@ async def test_causes_of_a_new_brightness(recorder_mock, home, hass_admin_user):
     hass.states.async_set(LAMP, "on", {"mark": 3}, context=Context(user_id=hass_admin_user.id))
     await hass.async_block_till_done()
     assert [(c.get("k"), c["s"], c.get("c")) for c in (await causes(home, LAMP))[LAMP]] == [(None, "on", None), ("user", "on", True)]
+
+
+async def test_causes_skip_what_a_start_reports(recorder_mock, home):
+    hass = home.hass
+    await async_wait_recording_done(hass)
+    begun = recorder_mock.recorder_runs_manager.recording_start
+    for second, state in ((60, "on"), (400, "off")):
+        home.freezer.move_to(begun + timedelta(seconds=second))
+        hass.states.async_set(LAMP, state)
+    await hass.async_block_till_done()
+    assert [c["s"] for c in (await causes(home, LAMP))[LAMP]] == ["off"]
 
 
 async def test_causes_without_a_database(home):

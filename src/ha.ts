@@ -15,9 +15,7 @@ const dc = (h: Hass, id: string) => attr(h, id).device_class;
 const feat = (h: Hass, id: string, bit: number) => ((attr(h, id).supported_features ?? 0) & bit) !== 0;
 export const dead = (h: Hass, id?: string) => !h.states[id!] || h.states[id!].state === "unavailable";
 
-/** Das Lichtobjekt eines Melders: Es sagt, ob der Melder selbst das Licht schaltet. Erkannt am Namen, zum Beispiel „Flur Melder Licht“. */
-export const isRelay = (h: Hass, id: string) => { const n = `${label(h, id)} ${id.replace(/_/g, " ")}`; return dom(id) === "binary_sensor" && /licht|\blight/i.test(n) && /melder|pr(ä|ae|a)senz|bewegung|motion|presence|occupancy|detector/i.test(n); };
-export const isMotion = (h: Hass, id: string) => dom(id) === "binary_sensor" && !isRelay(h, id) && ["motion", "occupancy", "presence"].includes(dc(h, id));
+export const isMotion = (h: Hass, id: string) => dom(id) === "binary_sensor" && ["motion", "occupancy", "presence"].includes(dc(h, id));
 export const isWindow = (h: Hass, id: string) => dom(id) === "binary_sensor" && ["window", "door", "opening", "garage_door"].includes(dc(h, id));
 const isTemp = (h: Hass, id: string) => dom(id) === "sensor" && dc(h, id) === "temperature";
 /** Zugänge zum Haus: jede Auslösung fragt nach, Wischen löst sie nie aus. */
@@ -92,7 +90,7 @@ const hasCamera = (h: Hass, id: string) => {
   const dev = h.entities?.[id]?.device_id;
   return !!dev && ofDev(h, dev).some((e) => dom(e.entity_id) === "camera");
 };
-export interface Room { all: string[]; lights: string[]; covers: string[]; climate?: string; temp?: string; temps: string[]; hum?: string; co2?: string; fans: string[]; guards: string[]; inv: boolean; motion: string[]; /** Lichtobjekte der Melder */ relays: string[]; windows: string[] }
+export interface Room { all: string[]; lights: string[]; covers: string[]; climate?: string; temp?: string; temps: string[]; hum?: string; co2?: string; fans: string[]; guards: string[]; inv: boolean; motion: string[]; windows: string[] }
 /** Raumthermostate: je Raum das Thermostat und die Geräte, die es führt. */
 export const thermostats = (h: Hass): Record<string, Obj> => Object.fromEntries(Object.entries<any>((h.demo ? h.thermostats : live.thermostats) ?? {}).filter(([, x]) => x.entity_id && h.states[x.entity_id]).map(([a, x]) => [a, { ...x, members: [...new Set([...(x.heat ?? []), ...(x.assist ?? []), ...(x.cool ?? [])])] }]));
 const cache = new WeakMap<object, Map<string, Room>>();
@@ -124,7 +122,7 @@ export function discover(h: Hass, c: Obj): Room {
   // Tür von Backofen oder Spülmaschine ist kein Fenster. Tablets und Türklingeln melden nur Bewegung, wenn es keinen echten Melder gibt.
   const moves = by("binary_sensor").filter((id) => isMotion(h, id) && !hasCamera(h, id)), real = moves.filter((id) => !gadget(h, id));
   const val = (k: string) => { const s = by("sensor").filter((id) => dc(h, id) === k && !isNaN(parseFloat(h.states[id].state))), o = s.filter((id) => !gadget(h, id)), p = o.length ? o : s, n = brief(p.filter((id) => an && norm(label(h, id)).includes(an))); return p.length === 1 ? p[0] : n[0] ?? o[0]; };
-  const r = { all, hum: h.areas?.[c.area]?.humidity_entity_id && !isNaN(parseFloat(h.states[h.areas[c.area].humidity_entity_id]?.state)) ? h.areas[c.area].humidity_entity_id : val("humidity"), co2: val("carbon_dioxide"), fans: c.entity ? by("fan") : by("fan").filter((id) => !by("climate").some((k) => sameDev(h, k, id))), guards: (c.guard ? list(c.guard)!.filter((id) => id !== "none" && h.states[id]) : all.filter((id) => isGuard(h, id))), inv: c.guard_on === "off", lights, covers, climate, temp, temps, motion: c.entity || !real.length ? moves : real, relays: by("binary_sensor").filter((id) => isRelay(h, id)), windows: by("binary_sensor").filter((id) => isWindow(h, id) && (c.entity || dc(h, id) === "window" || !gadget(h, id))) };
+  const r = { all, hum: h.areas?.[c.area]?.humidity_entity_id && !isNaN(parseFloat(h.states[h.areas[c.area].humidity_entity_id]?.state)) ? h.areas[c.area].humidity_entity_id : val("humidity"), co2: val("carbon_dioxide"), fans: c.entity ? by("fan") : by("fan").filter((id) => !by("climate").some((k) => sameDev(h, k, id))), guards: (c.guard ? list(c.guard)!.filter((id) => id !== "none" && h.states[id]) : all.filter((id) => isGuard(h, id))), inv: c.guard_on === "off", lights, covers, climate, temp, temps, motion: c.entity || !real.length ? moves : real, windows: by("binary_sensor").filter((id) => isWindow(h, id) && (c.entity || dc(h, id) === "window" || !gadget(h, id))) };
   // Zustände wie „nicht erreichbar“ können sich ändern, deshalb nur kurz merken
   m.set(key, r); setTimeout(() => m!.delete(key), 5000);
   return r;
