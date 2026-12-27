@@ -333,3 +333,11 @@ test("Sonne: Zeiten für Berlin zur Sonnenwende", () => { const t0 = Date.UTC(20
 test("Mond: Voll- und Neumond 2026, Phasen und Umriss", () => { assert.ok(A.phase(Date.parse("2026-08-28T04:18Z")).lit > 0.995); assert.ok(A.phase(Date.parse("2026-08-12T17:37Z")).lit < 0.005); assert.ok(Math.abs(A.next(Date.parse("2026-08-20T00:00Z"), 0.5) - Date.parse("2026-08-28T04:18Z")) < 3 * 36e5); assert.deepEqual([0, 0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9, 0.995].map(A.phaseName), ["Neumond", "Zunehmende Sichel", "Erstes Viertel", "Zunehmender Mond", "Vollmond", "Abnehmender Mond", "Letztes Viertel", "Abnehmende Sichel", "Neumond"]); assert.notEqual(A.litPath(0.4, 10), A.litPath(0.6, 10)); });
 
 test("Auto: Balkenart ist als Vorgabe weich und steht nur bei Abweichung in der Karte", () => { const c = { type: "custom:rondo-card", kind: "car", device: "d" }; assert.deepEqual(tidy({ ...c, bar: "soft" }), c); assert.deepEqual(tidy({ ...c, bar: "dark" }), { ...c, bar: "dark" }); });
+
+// ---------- Zeitstrahl: Zeichen über der Spur ----------
+import { flags } from "../src/trend.ts";
+test("Zeitstrahl: enge Zeichen weichen nach oben aus, erst danach wird gezählt", () => {
+  const F = (l: [number, string][]) => flags(l.map(([x, who]) => ({ m: { who }, x }))).map((q) => [q.x, q.up, q.n, q.dots.length]);
+  assert.deepEqual(F([[10, "a"], [60, "b"]]), [[10, false, 1, 1], [60, false, 1, 1]]); assert.deepEqual(F([[10, "a"], [18, "b"], [32, "a"]]), [[10, false, 1, 1], [18, true, 1, 1], [32, false, 1, 1]]);
+  assert.deepEqual(F([[10, "a"], [15, "a"]]), [[10, false, 1, 2]]); assert.deepEqual(F([[10, "a"], [24, "a"]]), [[10, false, 1, 1], [24, true, 1, 1]]); assert.deepEqual(F([[10, "a"], [14, "b"], [19, "c"], [24, "b"]]), [[10, false, 1, 1], [14, true, 2, 3]]);
+});
