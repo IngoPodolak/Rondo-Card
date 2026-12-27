@@ -21,7 +21,7 @@ export const DEFAULTS: Record<string, Obj> = {
   items: { show: "auto", color: "auto", visible: "always" },
 };
 /** Vorgaben einzelner Bausteine, sie stehen nicht in der Karte. */
-export const KIND: Record<string, Obj> = { rest: { mode: "idle", after: "120", from: "700", bg: "black" }, car: { stage: "photo", body: "auto", paint: "silver" } };
+export const KIND: Record<string, Obj> = { rest: { mode: "idle", after: "120", from: "700", bg: "black" }, car: { bar: "soft", stage: "photo", body: "auto", paint: "silver" } };
 /** Bausteine, die keine Kachel sind. */
 export const KINDS = ["nav", "chips", "window", "beside", "trade", "alerts", "energy", "playing", "values", "car", "rest", "sun"];
 /** Was die Integration liefert: Räume für alle Dashboards und das Ende von Sperren. Ohne sie bleibt beides leer. */
