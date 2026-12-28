@@ -402,3 +402,8 @@ test("Arbeitende Geräte: Startzeit bleibt ruhig, Fenster wird gefunden", () => 
 test("Medien: die Integration kennt jede App, deren Symbol die Karte anfragt", () => {
   const py = readFileSync("custom_components/rondo/logos.py", "utf8"), ts = readFileSync("src/app.ts", "utf8"); const want = [...ts.matchAll(/, "([^"]+)", "#[0-9a-f]{6}", "", "/g)].map((m) => m[1]); assert.ok(want.length > 15); for (const n of want) assert.ok(py.includes(`    "${n}": (`), n);
 });
+import { grid } from "../src/prices.ts";
+test("Strombild folgt dem Raster des Tarifs", () => {
+  const q = 9e5, H = 36e5; assert.equal(grid([[0, 1], [H, 2], [2 * H, 3]]), H); assert.equal(grid([[0, 1], [H, 2], [H + q, 3]]), q); assert.equal(grid([]), H);
+  assert.deepEqual(hourly([[0, 10], [H, 20], [H + q, 30]], 0, 6, undefined, q), [10, 10, 10, 10, 20, 30]);
+});
