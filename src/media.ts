@@ -27,6 +27,15 @@ class Covers extends EventTarget {
     return x?.u;
   }
 }
+/** Echte App-Symbole holt die Integration einmalig aus dem App-Verzeichnis und behält sie. Bis dahin steht das Kürzel da. */
+class Logos extends EventTarget {
+  private m = new Map<string, { u?: string; at: number }>();
+  get(h: Hass, n: string): string | undefined {
+    if (!live.server || h.demo) return undefined; const x = this.m.get(n); if (x && (x.u || Date.now() - x.at < 36e5)) return x.u;
+    this.m.set(n, { at: Date.now() }); h.callWS({ type: "rondo/logo", name: n }).then((r: Obj) => { if (!r?.icon) return; this.m.set(n, { u: r.icon, at: Date.now() }); this.dispatchEvent(new Event("change")); }, () => {}); return undefined;
+  }
+}
+const logos: Logos = ((globalThis as any).__rondoLogos ??= new Logos());
 const covers: Covers = ((globalThis as any).__rondoCovers ??= new Covers());
 const bad = new Set<string>();
 type Tab = "now" | "queue" | "lib" | "search";
@@ -40,8 +49,8 @@ export class RondoMedia extends LitElement {
   private tick: any; private tm: any; private hold: any; private late = false; private g?: { k: string; v: number; id: number; x: number; y: number; on: boolean }; private pend = new Map<string, { v: number; at: number }>(); private seq = 0;
   constructor() { super(); this._tab = "now"; this._rooms = this._busy = this._sure = false; this._q = this._err = ""; this._kind = ""; this._lib = { kind: "playlist", items: [], more: false }; }
   private upd = () => this.requestUpdate();
-  connectedCallback() { super.connectedCallback(); settings.addEventListener("change", this.upd); covers.addEventListener("change", this.upd); }
-  disconnectedCallback() { super.disconnectedCallback(); settings.removeEventListener("change", this.upd); covers.removeEventListener("change", this.upd); clearInterval(this.tick); this.tick = undefined; clearTimeout(this.tm); clearTimeout(this.hold); }
+  connectedCallback() { super.connectedCallback(); settings.addEventListener("change", this.upd); covers.addEventListener("change", this.upd); logos.addEventListener("change", this.upd); }
+  disconnectedCallback() { super.disconnectedCallback(); settings.removeEventListener("change", this.upd); covers.removeEventListener("change", this.upd); logos.removeEventListener("change", this.upd); clearInterval(this.tick); this.tick = undefined; clearTimeout(this.tm); clearTimeout(this.hold); }
   private get bar() { return this.config?.kind === "playing"; }
   shouldUpdate(ch: Map<string, any>) {
     const h = this.hass, o = ch.get("hass"); if (!h || !this.config || !o || ch.size !== 1 || h.demo) return true; if ((["locale", "themes", "entities", "devices", "areas"] as const).some((k) => o[k] !== h[k])) return true;
@@ -116,7 +125,8 @@ export class RondoMedia extends LitElement {
   private rb(icon: string, l: string, run: (e: Event) => void, on = false, cls = "", off = false) { return html`<button class="rb ${on ? "on" : ""} ${cls}" aria-label=${l} title=${l} ?disabled=${off} @click=${(e: Event) => { e.stopPropagation(); run(e); }}><ha-icon .icon=${icon}></ha-icon></button>`; }
   private pic(u: string | null | undefined, icon: string, cls = "", back = false) { const s = covers.get(this.hass, u, cls === "cv" ? 512 : 256); return s && !bad.has(s) ? html`<img class=${cls} alt="" loading=${back ? "eager" : "lazy"} referrerpolicy="no-referrer" src=${s} @error=${() => { bad.add(s); this.requestUpdate(); }}>` : back ? nothing : html`<span class="art ${cls}"><ha-icon .icon=${icon}></ha-icon></span>`; }
   /** Titelbild, sonst das Zeichen der App, sonst ein Symbol. */
-  private art(p: Player, icon: string, cls = "") { const s = covers.get(this.hass, p.pic, cls === "cv" ? 512 : 256), a = p.app; return (s && !bad.has(s)) || !a ? this.pic(p.pic, icon, cls) : html`<span class="art app ${cls}" role="img" aria-label=${a.n} style="--a:${a.c}">${a.i ? html`<ha-icon .icon=${a.i}></ha-icon>` : html`<i class="n${Math.min(5, a.s!.length)}">${a.s}</i>`}</span>`; }
+  private art(p: Player, icon: string, cls = "") { const s = covers.get(this.hass, p.pic, cls === "cv" ? 512 : 256), a = p.app; if ((s && !bad.has(s)) || !a) return this.pic(p.pic, icon, cls); const l = a.k ? logos.get(this.hass, a.n) : undefined;
+    return l ? html`<img class="lg ${cls}" alt=${a.n} src=${l}>` : html`<span class="art app ${cls}" role="img" aria-label=${a.n} style="--a:${a.c}">${a.i ? html`<ha-icon .icon=${a.i}></ha-icon>` : html`<i class="n${Math.min(5, a.s!.length)}">${a.s}</i>`}</span>`; }
   private from(p: Player) { const s = covers.get(this.hass, p.pic); return p.app && p.app.n !== p.title && !(s && !bad.has(s)) ? p.app.n : ""; }
   private symbol(p: Player) { return expand("icon", this.config.icon).icon ?? (p.tv ? "mdi:television" : p.now && p.film ? "mdi:movie-open" : H.attr(this.hass, p.id).icon ?? iconOf(this.hass, p.id)); }
   private label(p: Player) { return this.config.name ?? p.name; }
@@ -224,7 +234,7 @@ export class RondoMedia extends LitElement {
     .sym{width:38px;height:38px;border-radius:min(19px,var(--r));display:grid;place-items:center;color:var(--te);background:color-mix(in srgb,var(--te) var(--sym),var(--btn));flex:none;--mdc-icon-size:22px;overflow:hidden}.sym.idle{color:var(--mut);background:var(--btn)}:host([look=oled]) .sym.idle,:host([look=oled]) .r .rb:not(.on){background:none}.sym img,.sym .art{width:100%;height:100%;object-fit:cover;border-radius:0}.sym .art{--mdc-icon-size:22px}
     .tx{flex:1;min-width:0;text-align:left;padding-left:5px;line-height:1.28;align-self:stretch;display:grid;align-content:center}.tx b,.tx span{display:block;white-space:nowrap;overflow:hidden;mask:var(--fd);-webkit-mask:var(--fd)}.tx b{font-weight:600;font-size:13px}.tx span{font-size:12px;color:color-mix(in srgb,var(--ink) 90%,transparent)}.kn{display:flex;gap:6px;flex:none}.hit{display:flex;align-items:center;gap:6px;flex:1;min-width:0;height:100%}
     .rb{width:36px;height:36px;border-radius:min(18px,var(--r));background:var(--btn);display:grid;place-items:center;flex:none;transition:transform .12s}.rb:active,.chip:active,.dd:active{transform:scale(.94)}.rb.on{background:var(--te);color:#06110f;text-shadow:none}.rb.tl{color:var(--te)}.rb.re,.chip.re{background:var(--re);color:#0a0b0d}.rb:disabled{cursor:default;opacity:.7}:host([look~=mirror]) .rb.on{background:none;color:var(--te);box-shadow:inset 0 0 0 1.5px var(--te)}
-    .st{display:grid;gap:7px}.art.app{background:var(--a);color:#fff;text-shadow:none}.app i{font-style:normal;font-weight:750;font-size:13px;letter-spacing:-.02em;line-height:1}.app .n4{font-size:11px}.app .n5{font-size:10px}.cv.app i{font-size:44px}
+    .st{display:grid;gap:7px}.art.app{background:var(--a);color:#fff;text-shadow:none}.app i{font-style:normal;font-weight:750;font-size:13px;letter-spacing:-.02em;line-height:1}.app .n4{font-size:11px}.app .n5{font-size:10px}.cv.app i{font-size:44px}.film .cv.lg,.cv.lg{aspect-ratio:1}
     .bgi{position:absolute;z-index:-1;inset:-40px;width:calc(100% + 80px);height:calc(100% + 80px);object-fit:cover;filter:blur(34px) brightness(.5)}.cov:has(.bgi),.now:has(.bgi){color:#fff;--ink:#fff;--mut:rgba(255,255,255,.8)}.cov .rb:not(.on):not(.re),.cov .s,.cov .dd,.now .rb:not(.on){background:rgba(0,0,0,.32)}
     .mo{display:grid;gap:8px;padding:4px 8px 10px;animation:in .22s}@keyframes in{from{opacity:0;transform:translateY(-8px)}}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}.two:empty{display:none}
     .dd{display:flex;align-items:center;gap:9px;height:42px;border-radius:min(21px,var(--r));padding:0 14px;background:var(--trk);min-width:0;transition:transform .12s}.dd span{flex:1;text-align:left}.dd b{font-weight:640;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}

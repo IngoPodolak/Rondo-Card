@@ -27,6 +27,7 @@ from homeassistant.util import dt as dt_util
 from .causes import LONGEST, announce, async_read
 from .const import CARD, DOMAIN, SIGNAL, SIGNAL_ENTITIES, STORE_KEY, STORE_VERSION, URL
 from .covers import CoverView, ws_covers
+from .logos import KEY as LOGO_KEY, ws_logo
 from .locks import Locks
 from .plans import HOUSE, PLAN, Plans
 from .remind import REMINDER, Reminders
@@ -161,7 +162,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     hass.services.async_register(
         DOMAIN, "set_house", _house, vol.Schema({vol.Optional("mode"): vol.In(MODES), vol.Optional("offset"): OFFSET})
     )
-    for command in (ws_causes, ws_covers, ws_room, ws_plans, ws_plan_state, ws_house, ws_thermostat, ws_reminder, ws_remind_sources, ws_remind_answer, ws_job_done):
+    for command in (ws_causes, ws_covers, ws_logo, ws_room, ws_plans, ws_plan_state, ws_house, ws_thermostat, ws_reminder, ws_remind_sources, ws_remind_answer, ws_job_done):
         websocket_api.async_register_command(hass, command)
     hass.http.register_view(CoverView)
     await hass.http.async_register_static_paths(
@@ -214,6 +215,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: RondoEntry) -> bool:
 async def async_remove_entry(hass: HomeAssistant, entry: RondoEntry) -> None:
     """Remove the stored data together with the integration."""
     await Store(hass, STORE_VERSION, STORE_KEY).async_remove()
+    await Store(hass, 1, LOGO_KEY).async_remove()
+    hass.data.pop(LOGO_KEY, None)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "rondo/subscribe"})

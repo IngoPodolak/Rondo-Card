@@ -399,3 +399,6 @@ test("Arbeitende Geräte: Startzeit bleibt ruhig, Fenster wird gefunden", () => 
   const h: any = { entities: { "sensor.dish": { device_id: "d" } }, devices: { d: { identifiers: [["brand", "0140"]] } } }, s: any = { mains: ["sensor.dish"] }, W = (id: string, cards: any[]) => ({ kind: "window", id, cards });
   assert.equal(J.windowOf(h, s, [W("other", [{ device: "99" }]), W("dish", [{ device: "0140" }])]), "dish"); assert.equal(J.windowOf(h, s, [W("other", [{ device: "99" }])]), undefined);
 });
+test("Medien: die Integration kennt jede App, deren Symbol die Karte anfragt", () => {
+  const py = readFileSync("custom_components/rondo/logos.py", "utf8"), ts = readFileSync("src/app.ts", "utf8"); const want = [...ts.matchAll(/, "([^"]+)", "#[0-9a-f]{6}", "", "/g)].map((m) => m[1]); assert.ok(want.length > 15); for (const n of want) assert.ok(py.includes(`    "${n}": (`), n);
+});
