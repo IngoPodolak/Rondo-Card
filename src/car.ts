@@ -7,7 +7,7 @@ import { applyLook, settings } from "./settings.ts";
 import { num, setLang, t } from "./i18n.ts";
 import { colors, looks, named } from "./style.ts";
 import { Press } from "./press.ts";
-import { openWindow } from "./window.ts";
+import { openWindow, useHc } from "./window.ts";
 import { ago, brief } from "./value.ts";
 import { car, type Car } from "./vehicle.ts";
 import { bodyOf, paintOf } from "./pose.ts";
@@ -38,7 +38,21 @@ export class RondoCar extends LitElement {
   shouldUpdate(ch: Map<string, any>) { const h = this.hass, o = ch.get("hass"); if (this.force) { this.force = false; return true; } if (!h || !this.config || !o || ch.size !== 1 || h.demo) return true; return o.locale !== h.locale || o.themes !== h.themes || o.entities !== h.entities || this.ids.some((id) => o.states[id] !== h.states[id]); }
   willUpdate() { if (!this.hass) return; setLang(this.hass); applyLook(this, this.hass); }
   private own(v: any, k: string) { return !v || v === "global" ? settings.all[k] : v; }
-  private act(a: any) { if (a === "none") return; if (a === "grow") { if (this.config.size !== "large") this._open = !this.isOpen; return; } openWindow(this, { ...this.config, kind: "carwin", icon: this.config.icon ?? (car(this.hass, this.config).drive === "ice" ? "mdi:car" : "mdi:car-electric") }, this.hass); }
+  private act(a: any) { if (a === "none") return; if (a === "grow") { if (this.config.size !== "large") this._open = !this.isOpen; return; } if (this.hcWin()) return; openWindow(this, { ...this.config, kind: "carwin", icon: this.config.icon ?? (car(this.hass, this.config).drive === "ice" ? "mdi:car" : "mdi:car-electric") }, this.hass); }
+  /** Ist die Home Connect Card da (und in den Einstellungen nicht abgeschaltet), öffnet das Auto immer deren Ansicht: ein Fenster des Dashboards mit dieser Karte fürs selbe Auto, sonst ein neues. Den Kopf liefert die Karte selbst, Rondo zeigt keinen zweiten. */
+  private hcWin(): boolean {
+    const c = this.config, h = this.hass;
+    if (!c?.device || !useHc(h)) return false;
+    const own = (x: Obj) => x?.type === "custom:home-connect-card" && x.layout !== "compact" && (x.ha_device === c.device || x.device === c.device);
+    // Die Dashboard-Fenster kennt der gemeinsame Speicher von Rondo (zur Laufzeit gelesen, damit car.ts ohne Browser ladbar bleibt)
+    const board = (globalThis as any).__rondoBoard, f = board?.frees?.find((w: Obj) => (w.cards ?? []).some(own));
+    if (f && board.open(f.id)) return true;
+    const card: Obj = { type: "custom:home-connect-card", ha_device: c.device, name: c.name ?? h.devices?.[c.device]?.name_by_user ?? h.devices?.[c.device]?.name ?? "" };
+    if (c.devices?.length) card.extra_devices = c.devices;
+    for (const k of ["tank_size", "picture", "hybrid_fill"]) if (c[k] != null) card[k] = c[k];
+    openWindow(this, { kind: "window", id: `car-${c.device}`, name: card.name, icon: c.icon ?? "mdi:car", cards: [card] }, h);
+    return true;
+  }
   private get isOpen() { const c = this.config; return !!(this.expanded ?? this._open ?? (c.size === "large" || c.start === "open")); }
   private more(id?: string) { if (this.edit || !id) return; if (["sensor"].includes(H.dom(id)) && this.hass.states[id]?.attributes.state_class) return openWindow(this, { entity: id }, this.hass); fire(this, "hass-more-info", { entityId: id }); }
   /** Schließen und Öffnen fragen immer nach. */
