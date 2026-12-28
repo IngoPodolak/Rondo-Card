@@ -14,7 +14,7 @@ import { openings, since } from "./trade.ts";
 import { Foreign } from "./foreign.ts";
 import { history } from "./history.ts";
 import { prices } from "./prices.ts";
-import { power, tone, watt } from "./power.ts";
+import { power, shares, strip, tone, watt, ways } from "./power.ts";
 import { menuCss, openMenu } from "./menu.ts";
 
 const fire = (el: EventTarget, type: string, detail: any) => el.dispatchEvent(new CustomEvent(type, { detail, bubbles: true, composed: true }));
@@ -61,13 +61,13 @@ export function alerts(h: Hass, c: Obj): Alert[] {
 const KEY = "rondo-seen"; const quiet = (): string[] => { try { return JSON.parse(localStorage.getItem(KEY) ?? "[]"); } catch { return []; } };
 
 export class RondoHouse extends LitElement {
-  static properties = { hass: { attribute: false }, config: { attribute: false }, edit: { type: Boolean }, preview: { type: Boolean }, expanded: { attribute: false }, _open: { state: true }, _all: { state: true }, _q: { state: true } };
-  declare hass: Hass; declare config: Obj; declare edit: boolean; declare preview: boolean; declare expanded?: boolean; declare _open?: boolean; declare _all: boolean; declare _q: string[];
+  static properties = { hass: { attribute: false }, config: { attribute: false }, edit: { type: Boolean }, preview: { type: Boolean }, expanded: { attribute: false }, _open: { state: true }, _all: { state: true }, _q: { state: true }, _ix: { state: true } };
+  declare hass: Hass; declare config: Obj; declare edit: boolean; declare preview: boolean; declare expanded?: boolean; declare _open?: boolean; declare _all: boolean; declare _q: string[]; /** Platz der Zeichen im Strombalken, leer heißt: steht vor dem Text */ declare _ix: string;
   private fx = new Foreign(() => this.requestUpdate()); private force = false; private at = 0; private tm: any;
-  constructor() { super(); this._all = false; this._q = quiet(); }
+  constructor() { super(); this._ix = ""; this._all = false; this._q = quiet(); }
   private upd = () => { this.force = true; this.requestUpdate(); };
   connectedCallback() { super.connectedCallback(); settings.addEventListener("change", this.upd); history.addEventListener("change", this.upd); prices.addEventListener("change", this.upd); this.tm = setInterval(this.upd, 6e4); }
-  disconnectedCallback() { super.disconnectedCallback(); settings.removeEventListener("change", this.upd); history.removeEventListener("change", this.upd); prices.removeEventListener("change", this.upd); clearInterval(this.tm); }
+  disconnectedCallback() { super.disconnectedCallback(); settings.removeEventListener("change", this.upd); history.removeEventListener("change", this.upd); prices.removeEventListener("change", this.upd); clearInterval(this.tm); this.ro?.disconnect(); this.ro = undefined; }
   private get mode(): string { const c = this.config; return c.kind === "section" ? "floor" : c.kind ?? H.dom(c.entity); }
   /** Nur neu zeichnen, wenn sich etwas ändert, das hier auch zu sehen ist. */
   shouldUpdate(ch: Map<string, any>) {
@@ -79,7 +79,7 @@ export class RondoHouse extends LitElement {
   }
   willUpdate() { if (!this.hass) return; setLang(this.hass); applyLook(this, this.hass); }
   /** Ohne Meldung verschwindet die Karte ganz, damit im Raster keine Lücke bleibt. */
-  updated() { if (this.config?.kind !== "alerts") return; const off = !this.edit && !this.preview && !this.at, host = (this.getRootNode() as ShadowRoot).host as HTMLElement; if (host && host.hidden !== off) { host.hidden = off; fire(host, "card-visibility-changed", { value: !off }); } }
+  updated() { if (this.config?.kind === "energy") return this.place(); if (this.config?.kind !== "alerts") return; const off = !this.edit && !this.preview && !this.at, host = (this.getRootNode() as ShadowRoot).host as HTMLElement; if (host && host.hidden !== off) { host.hidden = off; fire(host, "card-visibility-changed", { value: !off }); } }
   private win(c: Obj) { if (!this.edit) openWindow(this, c, this.hass); }
   private go(id?: string, w?: string) { if (this.edit) return; if (w && board.open(w)) return; if (!id) return; if (windowFor(this.hass, { entity: id })) return this.win({ entity: id }); if (this.hass.demo) return noDetails(this, new Event("x")); fire(this, "hass-more-info", { entityId: id }); }
 
@@ -106,9 +106,11 @@ export class RondoHouse extends LitElement {
   private energy() {
     const h = this.hass, c = this.config, w = watt(h, c.power), big = this._open ?? (c.size === "large" || c.start === "open" || !!this.expanded), P = prices.all(h, c), now = Date.now(), cur = [...P].reverse().find((q) => q[0] <= now)?.[1], ct = cents(h, c.price) ?? cur, d0 = new Date(now); d0.setHours(0, 0, 0, 0);
     const day = P.filter((q) => q[0] >= +d0), V = day.map((q) => q[1]), lo = Math.min(...V, ct ?? Infinity), hi = Math.max(...V, ct ?? -Infinity), kwh = val(h, c.energy), eur = val(h, c.cost);
-    const sub = [kwh === undefined ? "" : `${num(kwh, 1)} kWh`, eur === undefined ? "" : `${num(eur, 2)} €`].filter(Boolean).join(", "), line = `${power(w)}${sub ? `, ${t("heute")} ${sub}` : ""}`;
-    return html`<div class="t en" style="--c:var(--ye)"><div class="hd"><button class="sym" aria-label="${c.name ?? t("Strom")}: ${t("Öffnen")}" @click=${() => this.go(c.power, c.window)}><ha-icon .icon=${expand("icon", c.icon).icon ?? "mdi:lightning-bolt"}></ha-icon></button><button class="tx" aria-expanded=${big} @click=${() => { if (!this.edit && c.size !== "large") this._open = !big; }}><b>${c.name ?? t("Strom")}</b><span>${line}</span></button>
-      ${!big && V.length > 2 ? this.spark(day, now) : nothing}${ct === undefined ? nothing : html`<button class="pr" style="--k:${tone(ct, lo, hi)}" aria-label="${t("Strompreis")} ${num(ct, 1)} ct" @click=${() => this.go(c.price)}>${num(ct, ct < 10 ? 1 : 0)} ct</button>`}</div>
+    const day0 = kwh === undefined ? "" : `, ${t("heute")} ${num(kwh, 1)} kWh`, line = html`${power(w)}${day0}${eur === undefined ? nothing : html`<s>, ${day0 ? "" : `${t("heute")} `}${num(eur, 2)} €</s>`}`;
+    const L = c.flow === "bars" ? shares(ways(h, c)) : [], thin = strip(c), sum = L.reduce((n, x) => n + x.p, 0), at = this._ix.split(",");
+    const inl = thin ? [] : L.filter((_, i) => at[i] === "-"), seg = L.length ? html`<div class="fl ${thin ? "thin" : ""}" aria-hidden="true">${L.map((x) => html`<i style="flex:${x.p / sum} 1 0;background:${x.c}"></i>`)}${thin ? nothing : L.map((x, i) => (at[i] && at[i] !== "-" ? html`<ha-icon style="left:${at[i]}px" .icon=${x.i}></ha-icon>` : nothing))}</div>` : nothing;
+    return html`<div class="t en" style="--c:var(--ye)"><div class="hd ${L.length ? (thin ? "ln" : "full") : ""}">${seg}<button class="sym" aria-label="${c.name ?? t("Strom")}: ${t("Öffnen")}" @click=${() => this.go(c.power, c.window)}><ha-icon .icon=${expand("icon", c.icon).icon ?? "mdi:lightning-bolt"}></ha-icon></button><button class="tx" aria-expanded=${big} @click=${() => { if (!this.edit && c.size !== "large") this._open = !big; }}><b>${c.name ?? t("Strom")}</b><span>${inl.map((x) => html`<ha-icon class="in" .icon=${x.i}></ha-icon>`)}<u>${line}</u></span></button>
+      ${!big && !L.length && V.length > 2 ? this.spark(day, now) : nothing}${ct === undefined ? nothing : html`<button class="pr" style="--k:${tone(ct, lo, hi)}" aria-label="${t("Strompreis")} ${num(ct, 1)} ct" @click=${() => this.go(c.price)}>${num(ct, ct < 10 ? 1 : 0)} ct</button>`}</div>
       ${big ? html`<div class="mo"><rondo-power .hass=${h} .config=${c} ?edit=${this.edit} @rondo-open=${(e: CustomEvent) => { e.stopPropagation(); this.go(e.detail); }}></rondo-power></div>` : nothing}</div>`;
   }
   /** Kleine Preiskurve mit Vorschau, der Punkt steht auf jetzt. */
@@ -128,6 +130,15 @@ export class RondoHouse extends LitElement {
     const h = this.hass, c = this.config, id = c.entity, s = h.states[id], o: string[] = H.attr(h, id).options ?? [], say = (v: string) => (["unknown", "unavailable", ""].includes(v) ? "" : h.formatEntityState?.(s, v) ?? v), n = c.name ?? H.label(h, id);
     return html`<div class="t" style="--c:var(--bl)"><button class="hd" aria-haspopup="menu" aria-label="${n}: ${t("Auswählen")}" ?disabled=${!o.length} @click=${(e: Event) => !this.edit && openMenu(this.renderRoot as ShadowRoot, e.currentTarget as HTMLElement, n, o.map((v) => ({ v, n: say(v) })), s?.state, (v) => h.callService(H.dom(id), "select_option", { entity_id: id, option: v }))}><span class="sym"><ha-icon .icon=${expand("icon", c.icon).icon ?? iconOf(h, id)}></ha-icon></span><span class="tx"><b>${n}</b><span>${s ? say(s.state) || t("Auswählen") : t("Nicht gefunden")}</span></span><span class="rb"><ha-icon icon="mdi:chevron-down"></ha-icon></span></button></div>`;
   }
+  private ro?: ResizeObserver;
+  /** Zeichen sitzen in ihrem Abschnitt zwischen Text und Preis. Ist dort kein Platz, stehen sie vor dem Text. */
+  private place() {
+    const hd = this.renderRoot.querySelector<HTMLElement>(".hd.full"); if (!hd) return; if (!this.ro) { this.ro = new ResizeObserver(() => this.place()); this.ro.observe(this); }
+    const B = hd.getBoundingClientRect(), k = B.width / (hd.offsetWidth || 1) || 1, W = B.width / k; if (!W) return; const X = (v: number) => (v - B.left) / k, r = document.createRange(), width = (q: string) => { const e = hd.querySelector(q); if (!e) return 0; r.selectNodeContents(e); return r.getBoundingClientRect().width / k; };
+    const tx = X(hd.querySelector(".tx b")!.getBoundingClientRect().left), S = [...hd.querySelectorAll<HTMLElement>(".fl i")].map((e) => parseFloat(e.style.flexGrow)), pr = hd.querySelector(".pr"), stop = (pr ? X(pr.getBoundingClientRect().left) : W) - 4; let out: string[] = [], n = 0;
+    for (let pass = 0; pass <= S.length; pass++) { const from = tx + Math.max(width(".tx b"), width(".tx u") + n * 18) + 6; let a = 0; out = S.map((s) => { const lo = Math.max(from, a * W + 2), hi = Math.min(stop, (a += s) * W - 2); return hi - lo >= 22 ? String(Math.round((lo + hi) / 2)) : "-"; }); const m = out.filter((x) => x === "-").length; if (m === n) break; n = m; }
+    const v = out.join(","); if (v !== this._ix) this._ix = v;
+  }
   render() { const h = this.hass, c = this.config; if (!h || !c) return nothing; const m = this.mode; return m === "floor" ? this.floor() : m === "alerts" ? this.alerts() : m === "energy" ? this.energy() : m === "camera" ? this.camera() : this.select(); }
   static styles = [colors, looks, menuCss, css`:host{display:block;font-size:14px;--mdc-icon-size:20px;-webkit-user-select:none;user-select:none;container-type:inline-size}ha-icon{display:grid;place-items:center;width:var(--mdc-icon-size);height:var(--mdc-icon-size);flex:none;pointer-events:none}
     .sep{display:flex;align-items:center;gap:8px;min-height:50px;padding:0 4px;--mdc-icon-size:22px}.sep h2{margin:0;font-size:16px;font-weight:620;white-space:nowrap;overflow:hidden;min-width:0;flex:0 1 auto}.sep i{flex:1;min-width:8px;height:1.5px;background:var(--line)}
@@ -139,6 +150,8 @@ export class RondoHouse extends LitElement {
     .al{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:7px}.al .t{display:flex;align-items:center;padding-right:7px}.hit{flex:1;min-width:0}.t.re{background:#c8332f!important;box-shadow:none!important;color:#fff;--ink:#fff;text-shadow:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}.re .sym{background:#fff!important;color:#c8332f!important}.re .rb{background:rgba(0,0,0,.2)!important;box-shadow:none!important}.re .tx b{font-weight:680!important}.more{grid-column:1/-1;height:34px;text-align:center;font-size:13px;font-weight:580;color:var(--mut)}
     :host([look~=oled]) .t.re{background:#a51f1d!important}:host([look~=oled]) .re .sym{color:#a51f1d!important}:host([look~=mirror]) .t.re{background:#000!important;box-shadow:inset 0 0 0 1.5px var(--re)!important}:host([look~=mirror]) .re .sym{background:none!important;color:var(--re)!important}:host([look~=mirror]) .re .tx b{color:var(--re)}
     .pr{height:36px;min-width:52px;padding:0 12px;border-radius:min(18px,var(--r));background:var(--k);color:#0a0b0d;font-weight:680;font-size:13px;flex:none;text-shadow:none}:host([look~=mirror]) .pr{background:none;color:var(--k);box-shadow:inset 0 0 0 1.5px var(--k)}.sp{flex:none}@container (max-width:330px){.sp{display:none}}
+    .en .hd{position:relative;border-radius:min(25px,var(--r));overflow:hidden}.fl{position:absolute;inset:0;display:flex;color:#0a0b0d;--mdc-icon-size:18px}.fl i{min-width:0;transition:flex .4s}.fl ha-icon{position:absolute;top:50%;transform:translate(-50%,-50%)}.fl.thin{top:auto;height:5px}.hd>:not(.fl){position:relative}.tx :is(u,s){text-decoration:none}@container (max-width:350px){.full .tx s{display:none}}.in{display:inline-grid!important;vertical-align:-3px;margin-right:3px;--mdc-icon-size:15px}
+    .full{--ink:#0a0b0d;color:#0a0b0d;text-shadow:none}.full .sym{background:rgba(0,0,0,.17)!important;color:#0a0b0d!important;box-shadow:none!important}.full .pr{box-shadow:0 0 0 2px rgba(10,11,13,.3)}.full .tx span{font-weight:520}
     .mo{padding:4px 10px 11px;animation:in .22s}@keyframes in{from{opacity:0;transform:translateY(-8px)}}.mut{color:var(--mut);text-align:center;font-size:13px}
     .cam{position:relative;border-radius:min(26px,var(--r));overflow:hidden;background:#000;--ha-card-border-width:0;--ha-card-box-shadow:none;--ha-card-border-radius:0}.pic{display:block;width:100%;min-height:150px}.pic .mut{display:grid;place-items:center;gap:6px;min-height:170px;place-content:center;--mdc-icon-size:30px;color:#a2a5ad}.cam .rb{position:absolute;right:8px;bottom:8px;background:rgba(10,11,13,.62);color:#fff}.nm{position:absolute;left:8px;bottom:8px;height:36px;padding:0 14px;border-radius:18px;background:rgba(10,11,13,.62);color:#fff;font-size:13px;font-weight:600;display:grid;place-items:center;pointer-events:none}.cam:fullscreen{border-radius:0;display:grid;align-content:center}
     .hd:disabled{cursor:default;opacity:.6}`];

@@ -41,6 +41,8 @@ export function car(h: Hass, c: Obj): Car {
   const w = pick((e) => S(e) && (e.dc === "power" || /^k?w$/i.test(e.u)) && /charg|lade/.test(e.k)), wv = val(w); if (wv !== undefined) o.kw = w!.u.toLowerCase() === "w" ? wv / 1000 : wv;
   const le = pick((e) => S(e) && e.dc === "duration" && /charg|lade/.test(e.k) && /left|remain|rest|verbleib|time|dauer|zeit/.test(e.k)), lv = val(le), ee = pick((e) => S(e) && e.dc === "timestamp" && /charg|lade/.test(e.k) && /estimat|complet|end|finish|reached|fertig|ende/.test(e.k)), et = ts(ee); if (o.charging) o.end = et && et > now ? et : lv ? now + lv * ({ s: 1e3, min: 6e4, h: 36e5 } as Obj)[le!.u] : undefined;
   o.target = val(pick((e) => ["sensor", "number"].includes(e.d) && pct(e) && /target|soll|ziel|limit|max_?soc/.test(e.k) && /charg|lade|soc|batter|akku|zustand/.test(e.k)));
+  // Manche Autos melden als Ladeende einfach „gleich“. Schneller als ein Prozent in 18 Sekunden lädt keins, dann lieber keine Uhrzeit.
+  if (o.end && o.soc !== undefined && (o.end - now) / 18e3 < (o.target ?? 100) - o.soc) o.end = undefined;
   const sw = pick((e) => e.d === "switch" && e.ok && /charg|lade/.test(e.k) && !/limit|port|flap|klappe|plug|stecker|socket/.test(e.k)); if (sw) o.sw = { id: sw.id, on: sw.s.state === "on" };
   // Schloss: ein echtes Schloss lässt sich bedienen, sonst zeigt Rondo nur den Zustand
   const lk = pick((e) => e.d === "lock" && !/charg|port|flap|klappe|cable|kabel/.test(e.k)), one = all((e) => B(e) && e.dc === "lock"), main = one.find((e) => !pos(e.k) && part(e.k) === "door" && !/charg|flap|klappe|tank|fuel/.test(e.k)), ls = pick((e) => S(e) && /lock|verriegel|zustand_der_turen|status_der_turen|doors_?locked/.test(e.k) && !pos(e.k));

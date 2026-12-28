@@ -23,6 +23,30 @@ export function range(s: Span, now: number, last: number): [number, number] {
 }
 /** Fehlt der Hausverbrauch, ergibt er sich aus den übrigen Werten. */
 export function split(home: number | undefined, grid: number, pv: number, bat: number) { const from = Math.max(0, pv) + Math.max(0, bat) + Math.max(0, grid), out = Math.max(0, -bat) + Math.max(0, -grid), use = Math.max(0, home ?? from - out); return { home: use, sum: Math.max(from, out + use) }; }
+export interface Way { from: string; to: string; w: number; c: string; i: string; id: string }
+/** Wege des Stroms: Die Sonne versorgt zuerst das Haus, dann den Akku, dann das Netz. Was dem Haus noch fehlt, kommt aus Akku und Netz. */
+export function route(home: number, grid: number, pv: number, bat: number): Way[] {
+  let need = home, sun = Math.max(0, pv), acc = Math.max(0, bat), net = Math.max(0, grid), load = Math.max(0, -bat), sell = Math.max(0, -grid); const L: Way[] = [];
+  const go = (from: string, to: string, w: number, c: string, i: string, id: string) => { if (w >= 10) L.push({ from, to, w, c, i, id }); return w; };
+  let x = go("Sonne", "Haus", Math.min(sun, need), "var(--ye)", "mdi:home", "solar"); sun -= x; need -= x;
+  x = go("Akku", "Haus", Math.min(acc, need), "var(--gr)", "mdi:battery-arrow-down", "battery"); acc -= x; need -= x;
+  x = go("Netz", "Haus", Math.min(net, need), "var(--or)", "mdi:transmission-tower-import", "grid"); net -= x;
+  x = go("Sonne", "Akku", Math.min(sun, load), "var(--gr)", "mdi:battery-charging", "battery"); sun -= x; load -= x;
+  go("Netz", "Akku", Math.min(net, load), "var(--te)", "mdi:battery-charging", "battery");
+  x = go("Sonne", "Netz", Math.min(sun, sell), "var(--bl)", "mdi:transmission-tower-export", "grid"); sell -= x;
+  go("Akku", "Netz", Math.min(acc, sell), "var(--cy)", "mdi:transmission-tower-export", "grid"); return L;
+}
+export function ways(h: Hass, c: Obj): Way[] {
+  if (!c.grid && !c.solar && !c.battery) return [];
+  const grid = watt(h, c.grid), pv = Math.max(0, watt(h, c.solar) ?? 0), b = watt(h, c.battery) ?? 0, bat = c.battery_invert ? -b : b, use = watt(h, c.power), home = split(use, grid ?? 0, pv, bat).home;
+  // Ohne Netzsensor ergibt sich das Netz aus dem, was übrig bleibt
+  return route(home, grid ?? home - pv - bat, pv, bat);
+}
+/** Anteile am Balken. Sehr schmale Abschnitte bekommen so viel Platz, dass Zeichen und Wert hineinpassen. */
+export function shares(l: Way[]): (Way & { p: number })[] { const sum = l.reduce((n, x) => n + x.w, 0) || 1, min = Math.min(0.18, 1 / (l.length || 1)); return l.map((x) => ({ ...x, p: Math.max(min, x.w / sum) })); }
+/** Schmaler Streifen statt ganzer Fläche: auf Wunsch und immer im Smart-Mirror-Design. */
+export const strip = (c: Obj) => c.bar === "strip" || settings.look?.style === "mirror";
+const level = (soc: number) => (soc < 10 ? "mdi:battery-outline" : soc > 95 ? "mdi:battery" : `mdi:battery-${Math.round(soc / 10) * 10}`);
 export class RondoPower extends LitElement {
   static properties = { hass: { attribute: false }, config: { attribute: false }, edit: { type: Boolean }, _s: { state: true }, _i: { state: true }, _w: { state: true } };
   declare hass: Hass; declare config: Obj; declare edit: boolean; declare _s: Span; declare _i?: number; declare _w: number; private ro?: ResizeObserver;
@@ -83,20 +107,13 @@ export class RondoPower extends LitElement {
     const h = this.hass, F: Obj[] = (list(this.config.floors) ?? []).map((x) => (typeof x === "string" ? { entity: x } : x));
     return F.length ? html`<div class="fs">${F.map((x) => html`<button @click=${() => this.go(x.entity)}><small>${x.name ?? H.label(h, x.entity)}</small><b>${power(watt(h, x.entity))}</b></button>`)}</div>` : nothing;
   }
-  // Der Pfeil steht hinter Mast oder Akku, wenn Strom herauskommt, und davor, wenn er hineinfließt.
-  // ---------- Alternative zum Energiefluss: ein Balken, gefärbt nach Herkunft, Klammern zeigen die Verwendung ----------
-  private bars() {
-    const h = this.hass, c = this.config, look = c.bar ?? "use", grid = watt(h, c.grid) ?? 0, pv = Math.max(0, watt(h, c.solar) ?? 0), b0 = watt(h, c.battery) ?? 0, bat = c.battery_invert ? -b0 : b0, soc = parseFloat(h.states[c.soc]?.state), S = split(watt(h, c.power), grid, pv, bat);
-    if (!c.grid && !c.solar && !c.battery) return nothing;
-    type Part = [string, number, string, string, string | undefined, string?]; const lvl = isNaN(soc) ? "mdi:battery" : soc < 10 ? "mdi:battery-outline" : soc > 95 ? "mdi:battery" : `mdi:battery-${Math.round(soc / 10) * 10 || 10}`;
-    const from = ([[t("Sonne"), pv, "var(--ye)", "mdi:solar-power-variant", c.solar], [t("Aus dem Akku"), bat, "var(--gr)", lvl, c.battery, "out"], [t("Aus dem Netz"), grid, "var(--or)", "mdi:transmission-tower", c.grid, "out"]] as Part[]).filter((x) => x[1] >= 10);
-    const to = ([[t("Haus"), S.home, "var(--ink)", "mdi:home", c.power], [t("Akku lädt"), -bat, "var(--gr)", lvl, c.battery, "in"], [t("Ins Netz"), -grid, "var(--bl)", "mdi:transmission-tower", c.grid, "in"]] as Part[]).filter((x) => x[1] >= 10);
-    // Schmale Abschnitte bekommen nur ein Zeichen oder gar nichts, der Wert steht dann in der Beschriftung
-    const W = Math.max(80, this._w - 12 - (isNaN(soc) ? 0 : 66)), row = (l: Part[], cls: string, val: boolean) => { const sum = l.reduce((n, x) => n + x[1], 0) || 1; return html`<div class=${cls}>${l.map((x) => { const p = Math.max(x[1] / sum, 0.03), w = p * W; return html`<button style="flex:${p} 1 0;--k:${x[2]}" aria-label="${x[0]}: ${power(x[1])}" title="${x[0]}: ${power(x[1])}" @click=${() => this.go(x[4])}>${w > 20 ? html`<span class="dir ${x[5] ?? ""}"><ha-icon .icon=${x[3]}></ha-icon>${x[5] && w > 32 ? html`<ha-icon class="aw" icon="mdi:arrow-right-thick"></ha-icon>` : nothing}</span>` : nothing}${val && w > (x[5] ? 88 : 74) ? html`<b>${power(x[1])}</b>` : nothing}</button>`; })}</div>`; };
-    return html`<div class="one"><div class="ob">${look === "both" ? row(from, "br top", false) : nothing}${from.length ? row(from, `tr ${look === "both" ? "plain" : ""}`, true) : html`<div class="tr"></div>`}${look === "plain" ? nothing : row(to, "br", true)}</div>
-      ${isNaN(soc) ? nothing : html`<button class="so" aria-label="${t("Akku-Ladestand")}: ${num(soc, 0)} %" @click=${() => this.go(c.soc)}><ha-icon .icon=${lvl}></ha-icon>${num(soc, 0)} %</button>`}</div>`;
+  // ---------- Alternative zum Energiefluss: die Kachel selbst ist der Balken, hier steht nur die Beschriftung darunter ----------
+  private bars(strip: boolean) {
+    const h = this.hass, c = this.config, L = shares(ways(h, c)), soc = parseFloat(h.states[c.soc]?.state); if (!L.length && isNaN(soc)) return nothing;
+    return html`${L.length ? html`<div class="wy ${strip ? "flat" : ""}">${L.map((w) => html`<button style="flex:${w.p} 1 0;--k:${w.c}" aria-label="${t(w.from)} → ${t(w.to)}: ${power(w.w)}" @click=${() => this.go(c[w.id])}><span><ha-icon .icon=${w.i}></ha-icon><b>${power(w.w)}</b></span><small>${t(w.from)} → ${t(w.to)}</small></button>`)}</div>` : nothing}
+      ${isNaN(soc) ? nothing : html`<button class="so" aria-label="${t("Akku-Ladestand")}: ${num(soc, 0)} %" @click=${() => this.go(c.soc)}><ha-icon .icon=${level(soc)}></ha-icon><b>${num(soc, 0)} %</b> ${t("Akku")}</button>`}`;
   }
-  render() { return this.hass && this.config ? html`${this.config.flow === "none" ? nothing : this.config.flow === "bars" ? this.bars() : this.flow()}${this.chart()}${this.rest()}` : nothing; }
+  render() { return this.hass && this.config ? html`${this.config.flow === "none" ? nothing : this.config.flow === "bars" ? this.bars(strip(this.config)) : this.flow()}${this.chart()}${this.rest()}` : nothing; }
   static styles = [colors, looks, css`:host{display:block;min-width:0;font-size:13px;--mdc-icon-size:21px;-webkit-user-select:none;user-select:none}ha-icon{display:grid;place-items:center;width:var(--mdc-icon-size);height:var(--mdc-icon-size);flex:none;pointer-events:none}
     .fw{position:relative;height:196px;margin:2px 0 8px}.fw.low{height:98px}.nd{position:absolute;width:33.33%;display:grid;justify-items:center;gap:1px;text-align:center;line-height:1.2}.nd b{font-size:13.5px;font-weight:680;font-variant-numeric:tabular-nums;margin-top:4px}.nd small{font-size:11.5px;color:var(--mut)}.ci{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;color:var(--mut);box-shadow:inset 0 0 0 2px var(--line);transition:box-shadow .3s,color .3s}.nd.on .ci{color:var(--k);box-shadow:inset 0 0 0 2px var(--k),0 0 14px color-mix(in srgb,var(--k) 34%,transparent)}
     .nd.s{left:33.33%;top:0}.nd.g{left:0;bottom:0}.nd.h{left:33.33%;bottom:0}.nd.a{left:66.66%;bottom:0}.nd.h .ci{position:relative;color:var(--ink);box-shadow:none}.nd.h .ci::before{content:"";position:absolute;inset:0;border-radius:50%;background:var(--ring);-webkit-mask:radial-gradient(circle,transparent 22px,#000 23px);mask:radial-gradient(circle,transparent 22px,#000 23px)}
@@ -107,7 +124,6 @@ export class RondoPower extends LitElement {
     .ch{display:block;touch-action:pan-y;cursor:pointer}text{font:500 10.5px var(--ha-font-family-body,Inter,system-ui,sans-serif);fill:var(--mut)}.kw{fill:color-mix(in srgb,var(--bl) 70%,var(--ink))}.dy{font-weight:650;fill:var(--ink)}.mk{font-weight:700;fill:#0a0b0d}.gr{stroke:var(--ink);stroke-opacity:.09}.mid{stroke:var(--ink);stroke-opacity:.32;stroke-dasharray:3 4}.nl{stroke:var(--ink);stroke-width:1.5;stroke-opacity:.75}.bar{fill:var(--bl);opacity:.5}.bar.on{opacity:1}.sel{fill:var(--ink);opacity:.08}.ar{opacity:.13}
     .sl{position:relative;height:34px;cursor:pointer;touch-action:none;outline-offset:-2px}.sl i{position:absolute;left:var(--l);right:var(--rr);top:15px;height:4px;border-radius:2px;background:linear-gradient(90deg,var(--bl) var(--p),var(--trk) var(--p))}.sl b{position:absolute;top:5px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.45);left:calc(var(--l) + (100% - var(--l) - var(--rr)) * var(--q,0) - 12px)}
     .fs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:7px;margin-top:6px}.fs button{display:grid;justify-items:center;padding:7px 4px;border-radius:min(16px,var(--r));background:var(--trk)}.fs small{font-size:11.5px;color:var(--mut)}.fs b{font-size:13.5px;font-weight:660;font-variant-numeric:tabular-nums}:host([look=oled]) .fs button{background:none}
-    .one{display:flex;gap:8px;padding:4px 6px 10px;--mdc-icon-size:17px}.ob{flex:1;min-width:0}.tr{display:flex;gap:2px;height:34px;border-radius:min(17px,var(--r));overflow:hidden;background:var(--trk)}.one button{display:flex;align-items:center;justify-content:center;gap:5px;min-width:0;overflow:hidden;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:13px}.one b{font-weight:680}.dir{display:flex;align-items:center;gap:1px}.dir.in{flex-direction:row-reverse}.dir .aw{--mdc-icon-size:15px}.tr button{background:var(--k);color:#0a0b0d;transition:flex .4s}.tr.plain ha-icon{display:none}
-    .br{display:flex;gap:4px;height:25px;margin-top:3px;padding:0 1px}.br button{color:var(--ink);font-size:12px;padding-top:2px;border:1.5px solid color-mix(in srgb,var(--k) 62%,transparent);border-top:0;border-radius:0 0 11px 11px}.br ha-icon{color:var(--k)}.br b{font-weight:600}.br.top{margin:0 0 3px}.br.top button{border-top:1.5px solid color-mix(in srgb,var(--k) 62%,transparent);border-bottom:0;border-radius:11px 11px 0 0;padding:0 0 2px}
-    .one .so{flex:none;height:34px;font-weight:640;color:var(--ink)}.so ha-icon{color:var(--gr)}.mut{color:var(--mut);text-align:center}`];
+    .wy{display:flex;gap:4px;margin:0 -2px;--mdc-icon-size:16px}.wy button{min-width:0;padding:4px 0 6px;text-align:center;white-space:nowrap;border:1.5px solid color-mix(in srgb,var(--k) 65%,transparent);border-top:0;border-radius:0 0 min(13px,var(--r)) min(13px,var(--r));display:grid;justify-items:center;line-height:1.3}.wy span{display:flex;align-items:center;gap:3px;font-size:12.5px;font-variant-numeric:tabular-nums}.wy b{font-weight:660}.wy ha-icon{color:var(--k)}.wy small{font-size:11px;color:var(--mut)}@container (max-width:350px){.wy small{font-size:10px;letter-spacing:-.02em}.wy span{font-size:11.5px}.wy ha-icon{--mdc-icon-size:14px}}.wy.flat button{border-color:transparent}
+    .so{display:flex;align-items:center;gap:5px;margin:7px auto 3px;font-size:12px;color:var(--mut);--mdc-icon-size:16px}.so b{color:var(--ink);font-weight:660}.so ha-icon{color:var(--gr)}.mut{color:var(--mut);text-align:center}`];
 }

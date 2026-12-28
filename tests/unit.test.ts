@@ -407,3 +407,10 @@ test("Strombild folgt dem Raster des Tarifs", () => {
   const q = 9e5, H = 36e5; assert.equal(grid([[0, 1], [H, 2], [2 * H, 3]]), H); assert.equal(grid([[0, 1], [H, 2], [H + q, 3]]), q); assert.equal(grid([]), H);
   assert.deepEqual(hourly([[0, 10], [H, 20], [H + q, 30]], 0, 6, undefined, q), [10, 10, 10, 10, 20, 30]);
 });
+import { route, shares } from "../src/power.ts";
+test("Wege des Stroms gehen auf", () => {
+  const f = (...a: [number, number, number, number]) => route(...a).map((x) => [x.from, x.to, x.w]);
+  assert.deepEqual(f(1200, 1200, 0, 0), [["Netz", "Haus", 1200]]); assert.deepEqual(f(1100, -1500, 5200, -2600), [["Sonne", "Haus", 1100], ["Sonne", "Akku", 2600], ["Sonne", "Netz", 1500]]);
+  assert.deepEqual(f(2300, 600, 0, 1700), [["Akku", "Haus", 1700], ["Netz", "Haus", 600]]); assert.deepEqual(f(500, 2500, 0, -2000), [["Netz", "Haus", 500], ["Netz", "Akku", 2000]]); assert.deepEqual(f(500, -1000, 0, 1500), [["Akku", "Haus", 500], ["Akku", "Netz", 1000]]);
+  assert.deepEqual(f(300, 5, 0, 295), [["Akku", "Haus", 295]]); assert.ok(shares(route(2000, 20, 0, 1980)).every((x) => x.p >= 0.18)); assert.deepEqual(route(0, 0, 0, 0), []);
+});
