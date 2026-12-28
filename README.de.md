@@ -9,6 +9,7 @@ Runde Kacheln für Home Assistant. Eine Kachel je Raum oder Gerät, eingerichtet
 ## Was Rondo kann
 
 - **Raumkachel:** Raum auswählen, Rondo findet Lampen, Rollläden, Thermostat und Sensoren. Räume dürfen unterschiedlich ausgestattet sein. Was ein Raum nicht hat, erscheint nicht.
+- **Geplantes Laden:** Die Kachel für laufende Geräte zeigt auf Wunsch eine Wallbox: angesteckt, geplanter Start und Preis, „Jetzt laden“ mit Preisvergleich vorab, fertig bis heute, morgen oder übermorgen, Blockiergebühr und letzte Ladungen. Geplant wird in Home Assistant, die Entitäten wählst du im Editor.
 - **Gerätekacheln:** Licht mit Weißton und Farbe, Schalter, Ventilator, Rollladen, Jalousie mit Winkel, Thermostat, Schloss, Garagentor, Sensor.
 - **Wischen** dimmt, fährt oder stellt ein. Gesendet wird beim Loslassen.
 - **Kurz und lang drücken** stellst du einmal für alle Kacheln ein. Einzelne Kacheln können abweichen.

@@ -4,6 +4,7 @@ import * as H from "./ha.ts";
 import type { Hass } from "./ha.ts";
 import { car } from "./vehicle.ts";
 import { num, t } from "./i18n.ts";
+import { charge, euro, idsOf, press as tap, type Charge } from "./charge.ts";
 
 export type Kind = "dish" | "wash" | "dry" | "oven" | "print" | "vac" | "mow" | "car" | "other";
 export type Phase = "run" | "pause" | "wait" | "done" | "error" | "idle" | "gone";
@@ -17,7 +18,7 @@ export const phaseOf = (s: unknown): Phase => { const w = word(s); return !w || 
 /** Kochfeld und Kaffeemaschine sind ständig „fertig“, darauf wartet niemand. */
 const IGNORE = /hob\b|_hob_|kochfeld|cooktop|coffee|kaffee|drawer|schublade|hood|abzug/i;
 type Role = "pct" | "left" | "end" | "start" | "step" | "prog" | "layer" | "layers" | "title" | "nozzle" | "bed" | "room" | "area" | "time" | "task" | "sub" | "bat" | "pause" | "resume" | "stop" | "startin";
-export interface Source { key: string; kind: Kind; name: string; mains: string[]; doors: string[]; roles: Partial<Record<Role, string[]>>; ids: string[]; car?: Obj }
+export interface Source { key: string; kind: Kind; name: string; mains: string[]; doors: string[]; roles: Partial<Record<Role, string[]>>; ids: string[]; car?: Obj; /** Wallbox mit geplantem Laden */ ch?: Obj }
 
 const gone = (s?: string) => !s || s === "unavailable" || s === "unknown";
 /** Welche Aufgabe ein Sensor des Geräts hat. Zählt der Übersetzungsschlüssel der Integration, sonst die Kennung. */
@@ -72,10 +73,15 @@ export function windowOf(h: Hass, s: Source, frees: Obj[]): string | undefined {
   const has = (x: any): boolean => (typeof x === "string" ? want.has(x) : !!x && typeof x === "object" && Object.values(x).some(has)); return frees.filter((f) => f.kind === "window" && has(f.cards)).sort((a, b) => a.cards.length - b.cards.length)[0]?.id;
 }
 /** Autos kommen aus den Auto-Kacheln des Dashboards, dort ist schon geklärt, welche Geräte zusammengehören. */
+/** Mit Wallbox: sie gehört zum gewählten Auto, sonst zum ersten, das sich laden lässt. */
+export function chargeSources(h: Hass, tiles: Obj[], C: Obj): Source[] {
+  const l = carSources(h, C.car && !tiles.some((x) => x.device === C.car) ? [...tiles, { device: C.car }] : tiles), i = C.car ? l.findIndex((s) => s.car!.device === C.car) : l.findIndex((s) => car(h, s.car!).drive !== "ice"), ids = idsOf(C);
+  if (i < 0) return [...l, { key: `charge:${C.plug}`, kind: "car", name: t("Wallbox"), mains: [], doors: [], roles: {}, ids, ch: C }]; return l.map((s, k) => (k === i ? { ...s, ids: [...s.ids, ...ids], ch: C } : s));
+}
 export const carSources = (h: Hass, tiles: Obj[]): Source[] => tiles.filter((c) => c.device && (h.devices?.[c.device] || h.demo)).map((c) => ({ key: `car:${c.device}`, kind: "car", name: clean(c.name ?? h.devices?.[c.device]?.name_by_user ?? h.devices?.[c.device]?.name ?? t("Auto")), mains: [], doors: [], roles: {}, ids: [c.device, ...(c.devices ?? [])].flatMap((d) => H.ofDev(h, d).map((e) => e.entity_id)), car: c }));
 
-export interface Act { k: "pause" | "resume" | "stop" | "home"; run: [string, string, Obj]; ask?: boolean }
-export interface Job { key: string; kind: Kind; name: string; icon: string; c: string; ph: Phase; pct?: number; left?: number; end?: number; /** fertig seit */ at?: number; /** Zeile unter dem Namen */ text: string; rows: [string, string][]; acts: Act[]; id: string }
+export interface Act { k: "pause" | "resume" | "stop" | "home" | "go" | "end"; run: [string, string, Obj]; ask?: boolean }
+export interface Job { key: string; kind: Kind; name: string; icon: string; c: string; ph: Phase; pct?: number; left?: number; end?: number; /** fertig seit */ at?: number; /** Zeile unter dem Namen */ text: string; rows: [string, string][]; acts: Act[]; id: string; ch?: Charge }
 const REST: Phase = "idle", MS: Record<string, number> = { s: 1e3, sec: 1e3, min: 6e4, m: 6e4, h: 36e5, d: 864e5 };
 export const span = (ms: number) => { const m = Math.max(1, Math.round(ms / 6e4)); return m < 60 ? `${m} ${t("Min.")}` : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")} ${t("Std.")}`; };
 export const clock = (h: Hass, at: number) => { const x = Math.round(at / 6e4) * 6e4, tf = h.locale?.time_format; return new Date(x).toLocaleTimeString(h.locale?.language, { hour: "2-digit", minute: "2-digit", hour12: tf === "12" ? true : tf === "24" ? false : undefined }); };
@@ -86,6 +92,16 @@ export function job(h: Hass, s: Source, now = Date.now(), ended?: number, seen?:
   const o: Job = { key: s.key, kind: s.kind, name: s.name, icon: K.i, c: K.c, ph: REST, text: "", rows: [], acts: [], id: s.mains[0] ?? s.ids[0] }, until = (x: number) => { const d = new Date(x), a = new Date(now); return d.toDateString() === a.toDateString() ? clock(h, x) : `${x - now < 1728e5 && new Date(now + 864e5).toDateString() === d.toDateString() ? t("morgen") : d.toLocaleDateString(h.locale?.language, { weekday: "short" })} ${clock(h, x)}`; };
   const by = (x: number) => { const u = until(x), i = u.lastIndexOf(clock(h, x)); return `${u.slice(0, i)}${t("um")} ${u.slice(i)}`; };
   const press = (r: Role, k: Act["k"], ask = false) => { const id = s.roles[r]?.find((x) => h.states[x] && h.states[x].state !== "unavailable"); if (id) o.acts.push({ k, run: ["button", "press", { entity_id: id }], ask }); };
+  const E = s.ch && charge(h, s.ch, s.car ? car(h, s.car) : undefined, now, by, until);
+  if (s.ch && E) {
+    const C = s.ch; o.ch = E; o.id = s.car && !E.other ? car(h, s.car).socId ?? C.plug : C.plug; o.c = E.other || (E.m === "run" && !E.own) ? "var(--or)" : ["skip", "off"].includes(E.m) ? "var(--mut)" : "var(--gr)"; if (E.other) { o.name = t("Wallbox"); o.icon = "mdi:ev-station"; }
+    o.text = E.text; o.ph = E.m === "run" ? "run" : ["done", "full"].includes(E.m) ? "done" : "wait"; o.at = E.at; o.end = E.end; o.left = E.end ? E.end - now : undefined; o.pct = cap(E.soc);
+    if (o.ph === "done" && ((seen && seen >= o.at!) || now - o.at! > 432e5)) { o.ph = "idle"; o.at = undefined; }
+    if (E.m === "run") { if (E.kw) o.rows.push(["Leistung", `${num(E.kw)} kW`]); if (E.kwh !== undefined) o.rows.push(["Geladen", `${num(E.kwh)} kWh`]); if (E.cost !== undefined) o.rows.push(["Kosten bisher", `${t("ca.")} ${euro(h, E.cost)}`]); if (E.end) o.rows.push(["Fertig", until(E.end)]); }
+    else if (E.q && E.m !== "skip" && E.m !== "off") { o.rows.push(["Start", until(E.q.from)]); if (E.q.to > E.q.from) o.rows.push(["Fertig", `${t("ca.")} ${until(E.q.to)}`]); if (E.q.ct !== undefined) o.rows.push(["Preis", `Ø ${num(E.q.ct)} ct`]); if (E.q.cost !== undefined) o.rows.push(["Kosten", `${t("ca.")} ${euro(h, E.q.cost)}`]); }
+    if (E.go) o.acts.push({ k: "go", run: tap(h, C.go), ask: true }); if (E.stop) o.acts.push({ k: "end", run: tap(h, C.stop, true), ask: true }); return o;
+  }
+  if (!s.car && s.ch) { o.text = t("Nichts angesteckt"); return o; }
   if (s.car) {
     const c = car(h, s.car); o.id = c.socId ?? c.chargeId ?? o.id; o.ph = c.charging ? "run" : "idle"; o.pct = cap(c.soc); o.end = c.end; if (c.end) o.left = c.end - now; const goal = c.target && c.target < 100 ? `${num(c.target, 0)} %` : t("voll");
     o.text = c.charging ? `${t("Lädt auf")}${c.end ? `, ${goal} ${by(c.end)}` : c.kw ? ` ${t("mit")} ${num(c.kw)} kW` : ""}` : t(c.plugged ? "Eingesteckt" : "Nicht eingesteckt"); if (c.soc !== undefined) o.rows.push(["Ladestand", `${num(c.soc, 0)} %`]); if (c.charging && c.kw) o.rows.push(["Leistung", `${num(c.kw)} kW`]); if (c.end) o.rows.push(["Fertig", until(c.end)]); if (c.target) o.rows.push(["Ladeziel", `${num(c.target, 0)} %`]); if (c.range) o.rows.push(["Reichweite", `${num(c.range, 0)} km`]); return o;

@@ -407,3 +407,33 @@ test("Strombild folgt dem Raster des Tarifs", () => {
   const q = 9e5, H = 36e5; assert.equal(grid([[0, 1], [H, 2], [2 * H, 3]]), H); assert.equal(grid([[0, 1], [H, 2], [H + q, 3]]), q); assert.equal(grid([]), H);
   assert.deepEqual(hourly([[0, 10], [H, 20], [H + q, 30]], 0, 6, undefined, q), [10, 10, 10, 10, 20, 30]);
 });
+import * as CH from "../src/charge.ts";
+/** Wallbox mit Plan ab 2:15 Uhr: nachts 18 Cent, sonst 27. */
+const box = (x: Record<string, any> = {}, soc = "12", plug = "on") => {
+  const at = (d: number, hh: number, m = 0) => new Date(2026, 0, 5 + d, hh, m).toISOString(), h = plant({ "sensor.ev_battery_level": ["ev", "x", undefined, soc, { ...pc, device_class: "battery" }], "binary_sensor.ev_plug": ["ev", "x", undefined, plug, { device_class: "plug" }], "sensor.ev_odometer": ["ev", "x", undefined, "100", { device_class: "distance", unit_of_measurement: "km" }] }, { ev: "Auto" });
+  const S: Record<string, [string, any?]> = { "sensor.box": ["2"], "script.go": ["off"], "script.end": ["off"], "input_datetime.plan": ["2026-01-06 02:15:00"], "input_datetime.until": ["2026-01-06 05:30:00"], "input_datetime.by": ["2026-01-07 07:00:00", { has_date: true, has_time: true }], "input_boolean.auto": ["on"], "input_boolean.skip": ["off"], "sensor.time": ["0", { unit_of_measurement: "s" }], "binary_sensor.own": ["on"], "sensor.w": ["0", { unit_of_measurement: "W" }], "sensor.kwh": ["0"], "input_text.last": [""], "sensor.price": ["0.2", { unit_of_measurement: "€/kWh", data: Array.from({ length: 48 }, (_, i) => ({ start_time: at(0, i), price_per_kwh: i >= 24 && i < 31 ? 0.18 : 0.27 })) }] };
+  for (const [id, [s, a]] of Object.entries(S)) h.states[id] = { entity_id: id, state: x[id] ?? s, attributes: a ?? {}, last_changed: iso(-20) };
+  const C = CH.chargeOf({ kind: "jobs", charge_plug: "sensor.box", charge_go: "script.go", charge_stop: "script.end", charge_plan: "input_datetime.plan", charge_until: "input_datetime.until", charge_by: "input_datetime.by", charge_auto: "input_boolean.auto", charge_skip: "input_boolean.skip", charge_time: "sensor.time", charge_own: "binary_sensor.own", charge_power: "sensor.w", charge_energy: "sensor.kwh", charge_price: "sensor.price", charge_last: "input_text.last", charge_kw: "3,4", charge_fee: "210" })!;
+  return { h, C, j: (seen?: number) => J.job(h, J.chargeSources(h, [{ device: "ev" }], C)[0], NOW, undefined, seen) };
+};
+test("Laden: geplant mit Preis, Kosten und Vergleich zu jetzt", () => {
+  const b = box(), j = b.j(); assert.deepEqual([j.name, j.ph, j.text, j.pct], ["Auto", "wait", "Angesteckt, lädt ab morgen 02:15", 12]); assert.deepEqual(j.acts.map((a) => [a.k, a.run, a.ask]), [["go", ["script", "turn_on", { entity_id: "script.go" }], true]]);
+  assert.deepEqual([Math.round(j.ch!.q!.ct!), Math.round(j.ch!.q!.nowCt!), j.ch!.q!.cost!.toFixed(2)], [18, 27, "1.99"]); assert.ok(j.rows.some(([k, v]) => k === "Preis" && v === "Ø 18,0 ct"));
+  b.h.states["input_datetime.until"].state = "2026-01-07 05:30:00"; assert.equal(b.j().ch!.q!.ct, undefined, "unbekannte Preise werden nicht geraten");
+});
+test("Laden: ohne Auto unsichtbar, voll, ausgelassen, Automatik aus und wartet auf Preise", () => {
+  assert.equal(J.working(box({ "sensor.box": "1" }).j()), false); assert.equal(J.working(box({ "sensor.box": "unavailable" }).j()), false);
+  const f = box({}, "97").j(); assert.deepEqual([f.ph, f.text, f.acts.length], ["done", "Angesteckt, Akku voll", 0]); assert.equal(J.working(box({}, "97").j(NOW)), false);
+  assert.equal(box({ "input_boolean.skip": "on" }).j().text, "Angesteckt, heute kein Laden geplant"); assert.equal(box({ "input_boolean.auto": "off" }).j().text, "Angesteckt, Automatik ist aus");
+  assert.equal(box({ "input_datetime.plan": "1970-01-02 00:00:00" }).j().text, "Angesteckt, wartet auf die Preise von morgen"); assert.equal(box({ "input_datetime.plan": "2026-01-04 02:00:00" }).j().text, "Angesteckt, Laden wird geplant");
+  const d = box({ "input_boolean.skip": "on", "input_text.last": "10,2 kWh für 1,81 €" }, "100").j(); assert.deepEqual([d.ph, d.text], ["done", "Voll geladen, 10,2 kWh für 1,81 €"]);
+});
+test("Laden: läuft, wird nur bei eigenem Start beendet und warnt vor der Gebühr", () => {
+  const r = box({ "sensor.time": "4680", "sensor.w": "3400", "sensor.kwh": "3.8", "input_datetime.until": "2026-01-05 21:00:00" }).j(); assert.deepEqual([r.ph, r.text, r.acts.map((a) => a.k)], ["run", "Lädt mit 3,4 kW, fertig um 21:00", ["end"]]); assert.ok(r.rows.some(([k, v]) => k === "Kosten bisher" && v === "ca. 1,03 €"), JSON.stringify(r.rows));
+  const m = box({ "sensor.time": "9300", "sensor.w": "3400", "binary_sensor.own": "off" }).j(); assert.deepEqual([m.text, m.acts.length, m.c], ["Von Hand gestartet, Gebühr in 55 Min.", 0, "var(--or)"]);
+});
+test("Laden: ein anderes Auto startet nie von selbst und zeigt keinen fremden Akku", () => { const j = box({}, "12", "off").j(); assert.deepEqual([j.name, j.text, j.pct], ["Wallbox", "Anderes Auto angesteckt", undefined]); });
+test("Laden: Abfahrt mit Datum oder nur mit Uhrzeit, Liste der letzten Ladungen", () => {
+  const { h, C } = box(); assert.equal(CH.deadline(h, C, NOW), +new Date(2026, 0, 7, 7)); h.states["input_datetime.by"].state = "07:00:00"; assert.equal(CH.deadline(h, C, NOW), +new Date(2026, 0, 6, 7));
+  h.states["input_text.log"] = { state: "2026-01-04|10.2|1.81;2026-01-02|9.9|1.74", attributes: {} }; assert.deepEqual(CH.log(h, { log: "input_text.log" })[0], { at: "2026-01-04", kwh: 10.2, cost: 1.81 }); assert.deepEqual([CH.plugged("1"), CH.plugged("3"), CH.plugged("off"), CH.plugged("Connected"), CH.plugged("disconnected"), CH.plugged("unknown")], [false, true, false, true, false, undefined]);
+});

@@ -18,7 +18,7 @@ export interface Service { kind: "oil" | "check" | "insp" | "gen" | "brake" | "o
 export interface Tile { n: string; v: string; id: string; i: string; c: string }
 export interface Car {
   soc?: number; socId?: string; fuel?: number; fuelId?: string; litres?: number; ev?: number; gas?: number; range?: number; drive: "ev" | "phev" | "ice"; odo?: number; odoId?: string;
-  charging: boolean; plugged: boolean; kw?: number; end?: number; target?: number; chargeId?: string; sw?: { id: string; on: boolean };
+  charging: boolean; plugged: boolean; /** Sensor, der das Kabel meldet, wenn das Auto einen hat */ plugId?: string; kw?: number; end?: number; target?: number; chargeId?: string; sw?: { id: string; on: boolean };
   lock?: { id: string; ctl: boolean; locked?: boolean; since?: string }; opens: { part: Part; pos?: string; open: boolean; id: string }[]; climate?: { id: string; on: boolean }; climateOn: boolean; moving: boolean;
   at?: { id: string; s: string; since?: string }; pic?: string; outside?: Tile; /** Letzte Meldung des Autos, wenn die Integration sie nennt */ asOf?: number; notes?: { n: number; text: string; id: string }; tiles: { k: string; v: number; u: string; id: string; at?: number }[]; service: Service[]; ids: string[];
 }
@@ -37,7 +37,7 @@ export function car(h: Hass, c: Obj): Car {
   // Laden
   const cb = pick((e) => B(e) && (e.dc === "battery_charging" || (/charging|ladestatus|ladevorgang/.test(e.k) && !/cable|kabel|plug|stecker|connector|flap|klappe/.test(e.k)))), cs = pick((e) => S(e) && /charging_?(state|status)|charge_?state|ladestatus|ladevorgang/.test(e.k) && !/type|art|mode|modus|connector/.test(e.k) && !e.dc.includes("timestamp") && !e.u);
   o.charging = cb?.ok ? cb.s.state === "on" : cs?.ok ? /^(charging|laden|ladt|in_?progress|active|on|true|charge|fast_?charging|ac|dc)$/i.test(cs.s.state) : false; o.chargeId = (cb ?? cs)?.id;
-  const pb = pick((e) => B(e) && (e.dc === "plug" || /plug|stecker|cable_?connected|kabel/.test(e.k))), ps = pick((e) => S(e) && /connector_?state|plug_?state|steckerstatus/.test(e.k)); o.plugged = pb?.ok ? pb.s.state === "on" : ps?.ok ? /connected|plugged|verbunden|station|locked/i.test(ps.s.state) && !/disconn|unplug|getrennt|^not/i.test(ps.s.state) : o.charging;
+  const pb = pick((e) => B(e) && (e.dc === "plug" || /plug|stecker|cable_?connected|kabel/.test(e.k))), ps = pick((e) => S(e) && /connector_?state|plug_?state|steckerstatus/.test(e.k)); o.plugged = pb?.ok ? pb.s.state === "on" : ps?.ok ? /connected|plugged|verbunden|station|locked/i.test(ps.s.state) && !/disconn|unplug|getrennt|^not/i.test(ps.s.state) : o.charging; o.plugId = (pb?.ok ? pb : ps?.ok ? ps : undefined)?.id;
   const w = pick((e) => S(e) && (e.dc === "power" || /^k?w$/i.test(e.u)) && /charg|lade/.test(e.k)), wv = val(w); if (wv !== undefined) o.kw = w!.u.toLowerCase() === "w" ? wv / 1000 : wv;
   const le = pick((e) => S(e) && e.dc === "duration" && /charg|lade/.test(e.k) && /left|remain|rest|verbleib|time|dauer|zeit/.test(e.k)), lv = val(le), ee = pick((e) => S(e) && e.dc === "timestamp" && /charg|lade/.test(e.k) && /estimat|complet|end|finish|reached|fertig|ende/.test(e.k)), et = ts(ee); if (o.charging) o.end = et && et > now ? et : lv ? now + lv * ({ s: 1e3, min: 6e4, h: 36e5 } as Obj)[le!.u] : undefined;
   o.target = val(pick((e) => ["sensor", "number"].includes(e.d) && pct(e) && /target|soll|ziel|limit|max_?soc/.test(e.k) && /charg|lade|soc|batter|akku|zustand/.test(e.k)));
