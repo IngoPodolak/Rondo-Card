@@ -80,6 +80,8 @@ export class RondoSettings extends LitElement {
       ${this.players()}
       <h3>${t("Aussehen")}</h3>
       ${L("Ecken", this.seg("corners", [["round", "Rund"], ["soft", "Weich"], ["square", "Kantig"]]))}
+      ${L("Kopfzeile von Home Assistant", this.seg("header", [["show", "Zeigen"], ["phone", "Am Handy aus"], ["hide", "Immer aus"]]))}
+      ${this.v.header === "show" ? nothing : html`<p class="mut">${t("Auf Dashboards mit Rondo. Der kleine Griff ganz oben holt Menü, Ansichten und Bearbeiten zurück.")}</p>`}
       ${L("Animationen auf diesem Gerät", html`<div class="seg" role="group">${[["full", "Voll"], ["low", "Sparsam"], ["off", "Aus"]].map((x) => html`<button aria-pressed=${settings.anim === x[0]} @click=${() => settings.setAnim(x[0])}>${t(x[1])}</button>`)}</div>`)}
       <button class="chip" @click=${() => settings.save(h, this.scope, {})}><ha-icon icon="mdi:restore"></ha-icon>${t("Alles zurücksetzen")}</button></div></div>`;
   }

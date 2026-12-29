@@ -554,6 +554,7 @@ export class RondoCard extends LitElement {
     .ask{position:absolute!important;inset:0;display:flex;align-items:center;gap:9px;padding:0 7px;background:color-mix(in srgb,var(--re) 26%,var(--ask,#1d1e22));animation:in .18s;z-index:2}:host([look~=light]) .ask,:host([look~=glass-light]) .ask{--ask:#fff}@keyframes in{from{opacity:0}}
     /* Auf einem Hintergrundbild brauchen Überschriften dieselbe matte Fläche wie die Kacheln, sonst sind sie nicht lesbar */
     :host([grid][look^=glass]) .sep{margin:3px 0;padding:0 16px;border-radius:var(--r);background:var(--card);-webkit-backdrop-filter:var(--ha-frost-f,blur(var(--blur)));backdrop-filter:var(--ha-frost-f,blur(var(--blur)))}
+    :host([grid][look~=liquid]) .sep{background:var(--lq-face);box-shadow:var(--lq-rim);text-shadow:var(--lq-ink);-webkit-backdrop-filter:var(--lq-blur);backdrop-filter:var(--ha-lens,var(--lq-blur))}
     .sep{display:flex;align-items:center;gap:9px;height:50px;padding:0 6px;--mdc-icon-size:20px}.sep h2{margin:0;font-size:15px;font-weight:620;white-space:nowrap}.sep i{flex:1;height:2px;border-radius:2px;background:color-mix(in srgb,var(--ink) 14%,transparent)}.sep span{font-size:13px;color:color-mix(in srgb,var(--ink) 74%,transparent);white-space:nowrap}
     @container (max-width:372px){.r{gap:7px}.b{padding:0 4px}.kn{gap:4px}}`];
 }

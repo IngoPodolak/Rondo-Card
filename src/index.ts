@@ -1,3 +1,4 @@
+import "./bar.ts";
 import { RondoJobs } from "./jobs.ts";
 import { RondoCharge } from "./charge-view.ts";
 import { RondoCard } from "./card.ts";
