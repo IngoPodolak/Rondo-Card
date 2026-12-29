@@ -42,6 +42,7 @@ Round tiles for Home Assistant. One tile per room or device, set up by tapping a
 - **Room beside the list** for tablet and desktop. If the screen is too narrow, the room opens as a pop-up.
 - **Demo home:** invented rooms and devices to try things out. They live in the browser only and switch nothing.
 - **Nine designs:** default, dark, light, OLED, smart mirror, frosted glass, frosted light, liquid glass and window glow. The choice in the Rondo settings also applies to the companion cards, for one or all dashboards.
+- **Hidden header:** the Home Assistant header can be hidden on phones or everywhere while a dashboard with Rondo is open. A small handle at the very top brings back menu, views and editing.
 - German and English.
 
 ## Schedules
