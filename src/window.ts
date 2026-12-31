@@ -41,8 +41,10 @@ export const anyOpen = () => open.size > 0;
 export const freeOpen = () => [...open].some((w) => own(w.stack[0]));
 /** Alle übrigen Fenster schließen. */
 export const shut = () => [...open].filter((w) => !own(w.stack[0])).forEach((w) => w.dispatchEvent(new CustomEvent("done")));
-/** Neue Zustände an alle offenen Fenster weitergeben. */
-export const tick = (h: Hass) => { for (const w of open) if (w.hass !== h && !!w.hass.demo === !!h.demo) w.hass = h; };
+/** Steckt dieses Element in dem Fenster? */
+const within = (w: RondoWindow, el?: any): boolean => { while (el) { if (el === w) return true; el = el.parentNode ?? el.host; } return false; };
+/** Neue Zustände an alle offenen Fenster weitergeben. Karten im Fenster selbst zählen nicht: Home Assistant ab 2027.1 gibt jeder Karte ein eigenes hass-Objekt, Karte und Fenster würden sich sonst endlos gegenseitig neu zeichnen. */
+export const tick = (h: Hass, from?: HTMLElement) => { for (const w of open) if (w.hass !== h && !!w.hass.demo === !!h.demo && !within(w, from)) w.hass = h; };
 /** Aus einem Fenster heraus wird weitergeblättert. Steht der Raum neben der Liste, wechselt er dort. Sonst öffnet sich ein neues Fenster. */
 export function openWindow(host: HTMLElement, c: Obj, h: Hass, gone?: () => void, into?: ShadowRoot): { close: () => void; el: HTMLElement } | undefined {
   const root = into ?? host.getRootNode(); let up: any = host; while (up) { if (up instanceof RondoWindow && up !== host) { up.push(c); return; } up = up.parentNode ?? up.host; }

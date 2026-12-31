@@ -50,7 +50,7 @@ export class RondoCard extends LitElement {
   private run() { const c = this._c, on = !!c?.entity && H.dom(c.entity) === "media_player" && this.isConnected && !!this.renderRoot.querySelector(".open [aria-label='" + t("Stelle") + "']") && H.player(this.hass, c.entity).playing; if (on && !this.clk) this.clk = setInterval(() => { if (!document.hidden) this.requestUpdate(); }, 1000); else if (!on && this.clk) { clearInterval(this.clk); this.clk = undefined; } }
   disconnectedCallback() { super.disconnectedCallback(); settings.removeEventListener("change", this.onSet); this.ro?.disconnect(); clearTimeout(this.tm); clearTimeout(this.askT); clearInterval(this.clk); this.clk = undefined; this.stop(); }
   shouldUpdate(ch: Map<string, any>) {
-    if (ch.has("hass") && this.hass) { if (!this.edit) { tick(this.hass); board.connect(this.hass); } this.fx.update(this.hass); }
+    if (ch.has("hass") && this.hass) { if (!this.edit) { tick(this.hass, this); board.connect(this.hass); } this.fx.update(this.hass); }
     // Kommt gleichzeitig ein neuer Zustand an, darf eine geänderte Einstellung nicht verloren gehen
     if (this.force) { this.force = false; return true; }
     // Freie Fenster sind auf der Seite unsichtbar, ihre Auslöser prüft die Zeile darüber
